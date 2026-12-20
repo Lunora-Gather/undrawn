@@ -3060,6 +3060,14 @@ export default async function playthrough(play) {
     const download = await pending;
     const path = await download.path();
     assert(path);
+    const chooseBackup = async () => {
+      // Activating the real button resets the native file input, so
+      // selecting the same file twice fires a change on both occasions.
+      const chooser = page.waitForEvent('filechooser', { timeout: 8_000 });
+      await click('#save-import');
+      await (await chooser).setFiles(path);
+      await page.locator('#progress-dialog[open]').waitFor({ timeout: 5_000 });
+    };
     await click('#menu-levels');
     await click('#undo');
     await play.waitFor(s => !s.hasDraftChanges && !s.canUndoDraft, { read: READ });
@@ -3067,8 +3075,7 @@ export default async function playthrough(play) {
 
     // The player has opened the matching page but made no strokes on this device.
     await openMenuSection('settings');
-    await page.locator('#backup-file').setInputFiles(path);
-    await page.locator('#progress-dialog[open]').waitFor({ timeout: 5_000 });
+    await chooseBackup();
     assert((await text('#progress-description')).includes('恢复备份'));
     await click('#progress-confirm');
     assert.deepEqual((await storedGame()).resume, original);
@@ -3087,8 +3094,7 @@ export default async function playthrough(play) {
     const local = (await storedGame()).resume;
     assert.equal(local?.drafts.length, original.drafts.length + 1);
     await openMenuSection('settings');
-    await page.locator('#backup-file').setInputFiles(path);
-    await page.locator('#progress-dialog[open]').waitFor({ timeout: 5_000 });
+    await chooseBackup();
     assert((await text('#progress-description')).includes('本机为准'));
     await click('#progress-confirm');
     await click('#menu-levels');
