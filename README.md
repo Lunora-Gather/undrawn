@@ -1,6 +1,6 @@
 # 未绘 · UNDRAWN
 
-[在造化试玩](https://zaohua.qq.com/play/01a25eee-e679-731a-a3f1-be0e4ac1d9c4) · [本地运行](#本地运行) · [游戏规则](#怎么玩) · [开发命令](#开发命令)
+[在 GitHub Pages 直接玩](https://lunora-gather.github.io/undrawn/) · [在造化试玩](https://zaohua.qq.com/play/01a25eee-e679-731a-a3f1-be0e4ac1d9c4) · [本地运行](#本地运行) · [游戏规则](#怎么玩) · [开发命令](#开发命令)
 
 ![未绘游戏封面，橘猫和白兔在星空下的方块桥上](assets/generated/covers/landscape-2d728c73-6563-4b08-84ec-52f78cd2cc09.jpg)
 

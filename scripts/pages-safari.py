@@ -6,16 +6,29 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 
 from selenium import webdriver
+from selenium.common.exceptions import ElementNotInteractableException, StaleElementReferenceException
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as conditions
 from selenium.webdriver.support.ui import WebDriverWait
 
 
 def play(browser, url):
-    wait = WebDriverWait(browser, 60)
+    wait = WebDriverWait(browser, 60, ignored_exceptions=(ElementNotInteractableException, StaleElementReferenceException))
 
     def click(selector):
-        wait.until(conditions.element_to_be_clickable((By.CSS_SELECTOR, selector))).click()
+        # Safari may expose the menu before the engine has painted its first frame.
+        def activate(driver):
+            element = driver.find_element(By.CSS_SELECTOR, selector)
+            if not element.is_enabled() or not driver.execute_script("""
+                const el = arguments[0], rect = el.getBoundingClientRect();
+                return el.contains(document.elementFromPoint(
+                    rect.left + rect.width / 2, rect.top + rect.height / 2));
+            """, element):
+                return False
+            element.click()
+            return True
+
+        wait.until(activate, f"Waiting for {selector}")
 
     def level_two():
         wait.until(conditions.text_to_be_present_in_element((By.ID, "level-title"), "回响"))
@@ -29,6 +42,8 @@ def play(browser, url):
     browser.refresh()
     click("#menu-continue")
     level_two()
+    click('.pixel[data-view="F"][data-a="1"][data-b="0"]')
+    wait.until(conditions.presence_of_element_located((By.CSS_SELECTOR, '.pixel[data-view="F"][aria-pressed="true"]')))
     print("Safari reached level 02 and resumed it after reload.")
 
 
@@ -39,7 +54,9 @@ with TemporaryDirectory() as root:
         Thread(target=server.serve_forever, daemon=True).start()
         with webdriver.Safari() as browser:
             try:
+                browser.set_window_size(1280, 800)
                 play(browser, f"http://127.0.0.1:{server.server_port}/undrawn/")
             except Exception:
-                print(browser.find_element(By.TAG_NAME, "body").text[:800])
+                print(browser.execute_script("return document.body.innerText.slice(0, 1500)"))
+                browser.save_screenshot("safari-error.png")
                 raise
