@@ -13,7 +13,11 @@ from selenium.webdriver.support.ui import WebDriverWait
 
 
 def play(browser, url):
-    wait = WebDriverWait(browser, 60, ignored_exceptions=(ElementNotInteractableException, StaleElementReferenceException))
+    # GPU and worker startup may take over a minute on a virtual Mac.
+    wait = WebDriverWait(
+        browser, 180,
+        ignored_exceptions=(ElementNotInteractableException, StaleElementReferenceException),
+    )
 
     def click(selector):
         # Safari may expose the menu before the engine has painted its first frame.
@@ -39,11 +43,14 @@ def play(browser, url):
     click("#commit")
     click("#next")
     level_two()
+    print("Reached level 02. Reloading in Safari", browser.capabilities.get("browserVersion"), flush=True)
     browser.refresh()
     click("#menu-continue")
     level_two()
     click('.pixel[data-view="F"][data-a="1"][data-b="0"]')
-    wait.until(conditions.presence_of_element_located((By.CSS_SELECTOR, '.pixel[data-view="F"][aria-pressed="true"]')))
+    wait.until(conditions.presence_of_element_located((
+        By.CSS_SELECTOR, '.pixel[data-view="F"][data-a="1"][data-b="0"][aria-pressed="true"]'
+    )))
     print("Safari reached level 02 and resumed it after reload.")
 
 
