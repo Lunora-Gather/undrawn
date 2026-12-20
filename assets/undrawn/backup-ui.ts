@@ -56,9 +56,12 @@ export function setupBackups(shell: HTMLElement, actions: BackupActions): () => 
       if (!backup) return notify('备份无效或版本不兼容，当前进度未变。', true);
       const local = actions.getSave();
       const changes = importProgress(local, backup);
+      const continuation = !local.started ? '可从备份进度继续。'
+        : !local.resume && changes.resume ? '继续时将恢复备份中这关的进度。'
+          : '保留当前关卡，同题草稿以本机为准。';
       const description = '战役通关 ' + local.cleared.length + ' → ' + changes.cleared.length
         + ' 关。合并每日题和练习记录，保留更好的成绩和本机设置。'
-        + (local.started ? '当前关卡和草稿保持不变。' : '可从备份进度继续。');
+        + continuation;
       actions.confirm(input, description, () => {
         if (signal.aborted || !actions.canImport()) return;
         const ok = actions.apply(importProgress(actions.getSave(), backup));

@@ -3047,5 +3047,59 @@ export default async function playthrough(play) {
     await play.screenshot('r51-undo-on-return');
   });
 
-  return { requirements: 51, levelsCleared: cleared.length, cleared, performance: performanceReport };
+  await play.step('r52-same-page-backup', async () => {
+    const page = play.page;
+    await switchLevel('01');
+    await settle();
+    const original = (await storedGame()).resume;
+    assert.equal(original?.id, '01');
+    assert((await state()).hasDraftChanges);
+    await openMenuSection('settings');
+    const pending = page.waitForEvent('download', { timeout: 10_000 });
+    await click('#save-export');
+    const download = await pending;
+    const path = await download.path();
+    assert(path);
+    await click('#menu-levels');
+    await click('#undo');
+    await play.waitFor(s => !s.hasDraftChanges && !s.canUndoDraft, { read: READ });
+    await waitForDom(() => !JSON.parse(localStorage.getItem('undrawn.save.v1')).resume);
+
+    // The player has opened the matching page but made no strokes on this device.
+    await openMenuSection('settings');
+    await page.locator('#backup-file').setInputFiles(path);
+    await page.locator('#progress-dialog[open]').waitFor({ timeout: 5_000 });
+    assert((await text('#progress-description')).includes('恢复备份'));
+    await click('#progress-confirm');
+    assert.deepEqual((await storedGame()).resume, original);
+    await click('#menu-back');
+    await click('#menu-continue');
+    await play.waitFor(s => s.levelId === '01' && s.hasDraftChanges && s.canUndoDraft, { read: READ });
+    await settle();
+    assert.deepEqual((await storedGame()).resume, original);
+    await play.screenshot('r52-adopted-backup-draft');
+
+    // A second stroke returns the sheet to its original appearance but
+    // creates a real local undo history. That history must win on import.
+    await click(pixel('F', 1, 0));
+    await play.waitFor(s => !s.hasDraftChanges && s.canUndoDraft, { read: READ });
+    await waitForDom(() => JSON.parse(localStorage.getItem('undrawn.save.v1')).resume?.drafts.length === 3);
+    const local = (await storedGame()).resume;
+    assert.equal(local?.drafts.length, original.drafts.length + 1);
+    await openMenuSection('settings');
+    await page.locator('#backup-file').setInputFiles(path);
+    await page.locator('#progress-dialog[open]').waitFor({ timeout: 5_000 });
+    assert((await text('#progress-description')).includes('本机为准'));
+    await click('#progress-confirm');
+    await click('#menu-levels');
+    assert.deepEqual((await storedGame()).resume, local);
+    await click('#undo');
+    await play.waitFor(s => s.hasDraftChanges && s.canUndoDraft, { read: READ });
+    await waitForDom(() => JSON.parse(localStorage.getItem('undrawn.save.v1')).resume?.drafts.length === 2);
+    assert.deepEqual((await storedGame()).resume, original);
+    await play.screenshot('r52-local-undo-wins');
+    await download.delete();
+  });
+
+  return { requirements: 52, levelsCleared: cleared.length, cleared, performance: performanceReport };
 }

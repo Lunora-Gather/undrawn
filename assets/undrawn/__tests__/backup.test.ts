@@ -30,6 +30,27 @@ describe('portable progress', () => {
     expect(importProgress(next, other, 1500)).toEqual(next);
   });
 
+  it('restores an imported attempt when the local page is open but blank', () => {
+    const blank = { ...emptySave(), started: true, levelId: '02' };
+    const away = changePage(saved, '03');
+    for (const backup of [saved, away]) {
+      const next = importProgress(blank, backup);
+      expect(next.levelId).toBe(blank.levelId);
+      expect(next.resume).toEqual(resume);
+      expect(next.shelved?.some(item => item.id === blank.levelId)).toBeFalsy();
+      expect(readSave({ getItem: () => JSON.stringify(next), setItem() {}, removeItem() {} })).toEqual(next);
+    }
+  });
+
+  it('never replaces a local attempt with a conflicting current or shelved one', () => {
+    const local = { ...saved, resume: { ...resume, drafts: [5, 1], hints: 2 } };
+    for (const backup of [saved, changePage(saved, '03')]) {
+      const next = importProgress(local, backup);
+      expect(next.resume).toEqual(local.resume);
+      expect(attemptFor(changePage(next, '03'), '02')).toEqual(local.resume);
+    }
+  });
+
   it('declines unrelated files, future versions, invalid drafts and excessive input', () => {
     const envelope = JSON.parse(encodeBackup(saved));
     for (const text of ['', 'null', '[]', '{', encodeBackup(emptySave()), JSON.stringify(saved),

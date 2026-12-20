@@ -757,7 +757,9 @@ export function mergeSaves(a: SaveData, b: SaveData): SaveData {
   return {
     version: SAVE_VERSION,
     levelId: active.levelId,
-    resume: active.resume,
+    // Just visiting a page does not create a checkpoint. A backup may
+    // have an attempt for this page either in play or on its shelf.
+    resume: active.resume ?? attemptFor(b, active.levelId),
     ...shelf([
       ...(b.shelved ?? []), ...(b.resume ? [b.resume] : []),
       ...(a.shelved ?? []), ...(a.resume ? [a.resume] : []),

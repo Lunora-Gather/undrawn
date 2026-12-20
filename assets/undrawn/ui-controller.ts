@@ -3517,7 +3517,9 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
         renderSaveStatus();
         return false;
       }
-      if (!save.started && merged.started) {
+      // A blank board can adopt a draft for this same page. Until Continue
+      // restores it, the underlying empty board must not overwrite it.
+      if ((!save.started && merged.started) || (!save.resume && merged.resume)) {
         openingMenu = true;
         persistencePaused = false;
       }
