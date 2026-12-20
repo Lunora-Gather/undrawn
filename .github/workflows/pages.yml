@@ -42,7 +42,7 @@ jobs:
           sudo safaridriver --enable
           python scripts/pages-safari.py
       - uses: actions/upload-artifact@v7
-        if: failure()
+        if: always()
         with:
           name: safari-diagnostic
           path: safari-error.png
