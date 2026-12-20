@@ -79,6 +79,8 @@ export interface SaveData {
   /** Last level the player was on; "01" for a fresh save. */
   levelId: string;
   resume?: Checkpoint;
+  /** Other unfinished pages, oldest first. Active progress lives in resume. */
+  shelved?: Checkpoint[];
   /** Best (lowest) write count per cleared CAMPAIGN level id. */
   best: Record<string, number>;
   /** Campaign level ids cleared at least once. */
@@ -116,8 +118,6 @@ export interface SaveData {
    * union and never needs a clock.
    */
   at?: number;
-  /** A pending explicit clear, scoped to the cloud account that was active. */
-  cloudReset?: { accountId: string; at: number };
 }
 
 const PRACTICE_RECENT_LIMIT = 50;
@@ -229,6 +229,8 @@ function readDaily(raw: unknown): DailyProgress {
       if (isDateKey(key) && isFinitePositiveInt(writes)) log[key] = writes;
     }
   }
+  const days = Object.keys(log).sort();
+  for (const day of days.slice(0, -DAILY_LOG_LIMIT)) delete log[day];
   const lastDate = isDateKey(d.lastDate) ? d.lastDate : '';
   const streak = isFinitePositiveInt(d.streak) && d.streak <= 10000 ? d.streak : 0;
   const bestStreak = isFinitePositiveInt(d.bestStreak) && d.bestStreak <= 10000 ? d.bestStreak : 0;
@@ -249,10 +251,10 @@ function readPractice(raw: unknown): PracticeProgress {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return fallback;
   const p = raw as Record<string, unknown>;
   const recent = Array.isArray(p.recent)
-    ? [...new Set(p.recent.filter((v): v is string => isPracticeLevelId(v)))].slice(-PRACTICE_RECENT_LIMIT)
+    ? [...new Set(p.recent.filter((v): v is string => typeof v === 'string' && isPracticeLevelId(v)))].slice(-PRACTICE_RECENT_LIMIT)
     : [];
   const par = Array.isArray(p.par)
-    ? [...new Set(p.par.filter((v): v is string => isPracticeLevelId(v)))].slice(-PRACTICE_RECENT_LIMIT)
+    ? [...new Set(p.par.filter((v): v is string => typeof v === 'string' && isPracticeLevelId(v)))].slice(-PRACTICE_RECENT_LIMIT)
     : [];
   const seen = decodePracticeBits(p.seen);
   const parSeen = decodePracticeBits(p.parSeen);
@@ -283,6 +285,63 @@ function readPractice(raw: unknown): PracticeProgress {
   };
 }
 
+// A long daily streak should never evict a campaign draft. Keep one
+// checkpoint per authored page and the 16 most recent generated puzzles.
+function shelf(entries: readonly Checkpoint[], active: string): { shelved?: Checkpoint[] } {
+  const unique = new Map<string, Checkpoint>();
+  for (const entry of entries) {
+    if (entry.id === active) continue;
+    unique.delete(entry.id);
+    unique.set(entry.id, entry);
+  }
+  const all = [...unique.values()];
+  const shelved = [
+    ...all.filter(entry => isCampaignLevelId(entry.id)),
+    ...all.filter(entry => !isCampaignLevelId(entry.id)).slice(-16),
+  ];
+  return shelved.length ? { shelved } : {};
+}
+
+function readShelf(raw: unknown, active: string): { shelved?: Checkpoint[] } {
+  if (!Array.isArray(raw)) return {};
+  const entries: Checkpoint[] = [];
+  for (const item of raw.slice(-116)) {
+    if (!isLevelId(item?.id)) continue;
+    const parsed = parseCheckpoint(item, item.id);
+    if (parsed) entries.push(parsed);
+  }
+  return shelf(entries, active);
+}
+
+export function attemptFor(save: SaveData, id: string): Checkpoint | undefined {
+  return id === save.levelId ? save.resume : save.shelved?.find(entry => entry.id === id);
+}
+
+/** Cold-start Continue chooses the next unsolved chapter page after a clear.
+ * A replay in progress, a generated puzzle and a completed book stay put. */
+export function continueLevel(save: SaveData, ids: readonly string[]): string {
+  const id = save.levelId;
+  const index = ids.indexOf(id);
+  if (index < 0 || save.resume || !save.cleared.includes(id)) return id;
+  const pending = (candidate: string) => !save.cleared.includes(candidate);
+  return ids.slice(index + 1).find(pending) ?? ids.find(pending) ?? id;
+}
+
+export function changePage(save: SaveData, levelId: string): SaveData {
+  if (save.levelId === levelId) return save;
+  const { shelved = [], resume, ...rest } = save;
+  return {
+    ...rest, levelId, resume: attemptFor(save, levelId),
+    ...shelf(resume ? [...shelved, resume] : shelved, levelId),
+  };
+}
+
+/** Starting the campaign again should leave other modes alone. */
+export function outsideCampaign(save: SaveData): Pick<SaveData, 'shelved'> {
+  const pending = [...(save.shelved ?? []), ...(save.resume ? [save.resume] : [])];
+  return shelf(pending.filter(entry => !isCampaignLevelId(entry.id)), '');
+}
+
 /** Parse untrusted JSON into a usable save, never throwing. */
 export function readSave(storage: StorageLike | undefined): SaveData {
   const fallback = emptySave();
@@ -290,55 +349,57 @@ export function readSave(storage: StorageLike | undefined): SaveData {
   try {
     const raw = storage.getItem(SAVE_KEY);
     if (!raw) return fallback;
-    const data: unknown = JSON.parse(raw);
-    if (!data || typeof data !== 'object') return fallback;
-    const d = data as Record<string, unknown>;
-    if (d.version !== 1 && d.version !== 2 && d.version !== 3 && d.version !== SAVE_VERSION) return fallback;
-    // Only v1/v2 predate the nine-page campaign; v3 already speaks its ids, so
-    // remapping it would move a player onto the wrong page.
-    const legacy = d.version === 1 || d.version === 2;
-    const best: Record<string, number> = {};
-    if (d.best && typeof d.best === 'object' && !Array.isArray(d.best)) {
-      for (const [id, n] of Object.entries(d.best as Record<string, unknown>)) {
-        const key = legacy ? remapId(id) : id;
-        if (isCampaignLevelId(key) && isFinitePositiveInt(n)) best[key] = n;
-      }
-    }
-    const cleared = Array.isArray(d.cleared)
-      ? [...new Set(d.cleared
-        .filter((v): v is string => isCampaignLevelId(v))
-        .map((v) => (legacy ? remapId(v) : v)))]
-      : [];
-    const flawless = Array.isArray(d.flawless)
-      ? [...new Set(d.flawless
-        .filter((v): v is string => isCampaignLevelId(v))
-        .map((v) => (legacy ? remapId(v) : v)))]
-      : [];
-    const levelId = isLevelId(d.levelId) ? d.levelId : fallback.levelId;
-    const reset = d.cloudReset as Partial<NonNullable<SaveData['cloudReset']>> | undefined;
-    return {
-      version: SAVE_VERSION,
-      resume: !legacy && d.started === true ? parseCheckpoint(d.resume, levelId) : undefined,
-      levelId: legacy && isCampaignLevelId(levelId) ? remapId(levelId) : levelId,
-      best,
-      cleared,
-      flawless,
-      muted: d.muted === true,
-      largeText: d.largeText === true,
-      cvd: d.cvd === true,
-      coach: d.coach === true,
-      started: d.started === true,
-      daily: readDaily(d.daily),
-      practice: readPractice(d.practice),
-      // An absent or absurd stamp is simply dropped: "unknown" is a real answer,
-      // and a forged far-future one must not win every settings tie forever.
-      ...(isStamp(d.at) ? { at: d.at } : {}),
-      ...(typeof reset?.accountId === 'string' && reset.accountId && isStamp(reset.at)
-        ? { cloudReset: { accountId: reset.accountId, at: reset.at } } : {}),
-    };
+    return decodeSave(JSON.parse(raw)) ?? fallback;
   } catch {
     return fallback;
   }
+}
+
+/** Validate and migrate both locally stored data and user-selected backups. */
+export function decodeSave(data: unknown): SaveData | undefined {
+  if (!data || typeof data !== 'object') return undefined;
+  const d = data as Record<string, unknown>;
+  if (d.version !== 1 && d.version !== 2 && d.version !== 3 && d.version !== SAVE_VERSION) return undefined;
+  // Only v1/v2 predate the nine-page campaign; v3 already speaks its ids, so
+  // remapping it would move a player onto the wrong page.
+  const legacy = d.version === 1 || d.version === 2;
+  const best: Record<string, number> = {};
+  if (d.best && typeof d.best === 'object' && !Array.isArray(d.best)) {
+    for (const [id, n] of Object.entries(d.best as Record<string, unknown>)) {
+      const key = legacy ? remapId(id) : id;
+      if (isCampaignLevelId(key) && isFinitePositiveInt(n)) best[key] = n;
+    }
+  }
+  const cleared = Array.isArray(d.cleared)
+    ? [...new Set(d.cleared
+      .filter((v): v is string => typeof v === 'string' && isCampaignLevelId(v))
+      .map((v) => (legacy ? remapId(v) : v)))]
+    : [];
+  const flawless = Array.isArray(d.flawless)
+    ? [...new Set(d.flawless
+      .filter((v): v is string => typeof v === 'string' && isCampaignLevelId(v))
+      .map((v) => (legacy ? remapId(v) : v)))]
+    : [];
+  const levelId = isLevelId(d.levelId) ? d.levelId : emptySave().levelId;
+  return {
+    version: SAVE_VERSION,
+    ...(!legacy && d.started === true ? readShelf(d.shelved, levelId) : {}),
+    resume: !legacy && d.started === true ? parseCheckpoint(d.resume, levelId) : undefined,
+    levelId: legacy && isCampaignLevelId(levelId) ? remapId(levelId) : levelId,
+    best,
+    cleared,
+    flawless,
+    muted: d.muted === true,
+    largeText: d.largeText === true,
+    cvd: d.cvd === true,
+    coach: d.coach === true,
+    started: d.started === true,
+    daily: readDaily(d.daily),
+    practice: readPractice(d.practice),
+    // An absent or absurd stamp is simply dropped: "unknown" is a real answer,
+    // and a forged far-future one must not win every settings tie forever.
+    ...(isStamp(d.at) ? { at: d.at } : {}),
+  };
 }
 
 /** Returns false when the browser refuses to persist (private mode / quota). */
@@ -605,8 +666,7 @@ export function hasProgress(save: SaveData): boolean {
 }
 
 /**
- * Reconcile two saves that were written on different devices, or on one device
- * before a cloud write got through.
+ * Combine progress from a local save and a portable backup.
  *
  * Progress is a UNION: a cleared page, a best result, a flawless mark, a
  * streak day or a practice page is kept wherever it lives, because losing a
@@ -620,6 +680,7 @@ export function mergeSaves(a: SaveData, b: SaveData): SaveData {
   const aAt = a.at ?? 0;
   const bAt = b.at ?? 0;
   const newer = bAt > aAt ? b : a;
+  const active = a.started ? a : b.started ? b : a;
 
   const best: Record<string, number> = { ...a.best };
   for (const [id, n] of Object.entries(b.best)) {
@@ -636,15 +697,17 @@ export function mergeSaves(a: SaveData, b: SaveData): SaveData {
     if (oldest !== undefined) delete log[oldest];
   }
 
-  // A streak is "as of lastDate", so the later day carries the live count; an
-  // empty date loses to any real one. The best run ever is simply the maximum.
-  const streakSide = a.daily.lastDate === b.daily.lastDate
-    ? (a.daily.streak >= b.daily.streak ? a.daily : b.daily)
-    : (a.daily.lastDate > b.daily.lastDate ? a.daily : b.daily);
+  // The player can switch devices during a streak. Join adjacent or
+  // overlapping runs without counting an overlap twice or spending a mend.
+  // Archive replays in the log do not establish a new streak.
+  const [later, earlier] = a.daily.lastDate >= b.daily.lastDate ? [a.daily, b.daily] : [b.daily, a.daily];
+  const gap = earlier.lastDate ? dayNumber(later.lastDate) - dayNumber(earlier.lastDate) : Infinity;
+  const streak = gap <= later.streak && earlier.streak > 0
+    ? Math.max(later.streak, Math.min(10_000, earlier.streak + gap)) : later.streak;
   const daily: DailyProgress = {
-    lastDate: streakSide.lastDate,
-    streak: streakSide.streak,
-    bestStreak: Math.max(a.daily.bestStreak, b.daily.bestStreak, streakSide.streak),
+    lastDate: later.lastDate,
+    streak,
+    bestStreak: Math.max(a.daily.bestStreak, b.daily.bestStreak, streak),
     log,
     fullWeeks: [...a.daily.fullWeeks, ...b.daily.fullWeeks],
     mended: [...new Set([...a.daily.mended, ...b.daily.mended])].sort().slice(-MENDED_LIMIT),
@@ -693,8 +756,12 @@ export function mergeSaves(a: SaveData, b: SaveData): SaveData {
 
   return {
     version: SAVE_VERSION,
-    resume: a.started ? a.resume : undefined,
-    levelId: a.started ? a.levelId : b.started ? b.levelId : a.levelId,
+    levelId: active.levelId,
+    resume: active.resume,
+    ...shelf([
+      ...(b.shelved ?? []), ...(b.resume ? [b.resume] : []),
+      ...(a.shelved ?? []), ...(a.resume ? [a.resume] : []),
+    ], active.levelId),
     best,
     cleared: [...new Set([...a.cleared, ...b.cleared])],
     flawless: [...new Set([...a.flawless, ...b.flawless])],
@@ -719,22 +786,11 @@ export function mergeSaves(a: SaveData, b: SaveData): SaveData {
   };
 }
 
-/** Retry a pending clear only for its original account and an older cloud copy. */
-export function reconcileCloudSave(local: SaveData, remote: SaveData, accountId: string): SaveData {
-  const reset = local.cloudReset;
-  if (reset?.accountId === accountId && reset.at > (remote.at ?? 0)) return local;
-  return mergeSaves(local, remote);
-}
-
 /** Wrap window.localStorage without ever throwing during construction. */
 export function browserStorage(): StorageLike | undefined {
   try {
-    const s = globalThis.localStorage;
-    // Probe: Safari private mode exposes the object but throws on write.
-    const probe = '__undrawn_probe__';
-    s.setItem(probe, '1');
-    s.removeItem(probe);
-    return s;
+    // A full quota can still contain a perfectly readable saved game.
+    return globalThis.localStorage;
   } catch {
     return undefined;
   }

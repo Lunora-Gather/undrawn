@@ -95,9 +95,9 @@ for (const file of files.filter((f) =>
 }
 
 // Every palette variable referenced by CSS must have a definition.
-const uiPath = join(ROOT, 'assets/undrawn/ui-controller.ts');
+const uiPath = join(ROOT, 'assets/undrawn/ui-styles.ts');
 if (existsSync(uiPath)) {
-  const css = readFileSync(uiPath, 'utf8');
+  const css = readFileSync(uiPath, 'utf8') + readFileSync(join(ROOT, 'assets/undrawn/controls.ts'), 'utf8');
   const defined = new Set([...css.matchAll(/(--u-[a-z]+)\s*:/g)].map((m) => m[1]));
   const used = new Set([...css.matchAll(/var\((--u-[a-z]+)\)/g)].map((m) => m[1]));
   for (const name of used) {

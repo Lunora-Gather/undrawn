@@ -9,15 +9,10 @@ artifacts/*
 !artifacts/acceptance/
 !artifacts/acceptance/.gitkeep
 artifacts/acceptance/*.png
-.game-builder/state/
 .env
 *.log
-.game-builder/covers/
-.game-builder/artifacts/
-.game-builder/reference/
 
 # Local tools and platform bindings
-.game-builder/
 .cobun/
 .trae/
 .workbuddy/
@@ -25,3 +20,4 @@ artifacts/acceptance/*.png
 .DS_Store
 .env.*
 !.env.example
+.game-builder/

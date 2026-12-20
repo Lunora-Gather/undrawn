@@ -338,3 +338,8 @@ shipped unchanged in the Web ZIP. Keep credentials and private URLs out of it.
   of the button. Replacing only capture with a 320 ms wait preserves focus.
 - Workaround: verify the uninterrupted keyboard sequence first, reopen for
   the screenshot. Keyboard regression tests need a focus-preserving capture.
+
+### 2026-12-20 — 页面离开与后台暂停的边界
+
+- ForgeAX 0.5.0 在浏览器的 `pagehide` 上销毁场景。用 WebKit 发送带 `persisted: true` 的页面离开事件，也会走到此路径，并复现 12 月 10 日记录的 `GPUDevice::contextDestroyed()` 崩溃。
+- 后台暂停使用 `visibilitychange`。R34 只模拟文档可见性，真正的刷新续局由独立步骤验证。

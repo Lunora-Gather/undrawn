@@ -72,7 +72,7 @@ export type UiMessage =
    */
   | { kind: 'palette'; cvd: boolean }
   /**
-   * The platform paused or resumed the game (tab hidden, host minimised, the
+   * The browser paused or resumed the game (tab hidden, window minimised, the
    * player switched away). A paused world accepts no input and its animations
    * stop advancing, so a rewrite that was mid-walk is still mid-walk when the
    * player comes back instead of having finished behind their back.

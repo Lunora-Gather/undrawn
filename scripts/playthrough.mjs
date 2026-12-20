@@ -1564,10 +1564,15 @@ export default async function playthrough(play) {
     assert.equal((await coach()).hidden, true, 'the guide outlived the first rewrite');
     assert.equal(await stored(), true, 'finishing the first page did not retire the guide');
 
-    // It never comes back: a reload lands on the same page with no pointer.
+    // With the first page cleared, a cold Continue should open the second
+    // page. The guide must stay retired on both the menu and the next page.
     await play.reload();
     await play.waitFor((s) => s && s.levelId === '01', { read: READ, timeoutMs: 30_000 });
+    await waitForDom(() => document.querySelector('#menu-continue-label')?.textContent.includes('回响'));
+    assert((await text('#menu-continue-label')).includes('回响'));
+    await play.screenshot('r26-continue-next-page');
     await click('#menu-continue');
+    await play.waitFor(s => s.levelId === '02' && !s.complete && s.writes === 0, { read: READ });
     await wait(400);
     await settle();
     assert.equal((await coach()).hidden, true, 'the guide came back after a reload');
@@ -2216,12 +2221,9 @@ export default async function playthrough(play) {
     await settle();
   });
 
-  // R34 — the platform's pause must really stop the game. The host's pause
-  // request is a message from outside this browser, so the step drives the very
-  // seam the platform entry calls (`window.__undrawnPlatform.apply`): the engine
-  // must stop stepping, every input must be dropped, the veil must say so, and
-  // a resume must bring the world back exactly where it was.
-  await play.step('r34-platform-pause', async () => {
+  // R34 — emulate tab visibility during a rewrite. The engine,
+  // audio, input guards and the visible pause veil must agree.
+  await play.step('r34-background-pause', async () => {
     const page = play.page;
     const before = await state();
     assert(!before.complete, 'the pause step needs a page that is not cleared yet');
@@ -2239,7 +2241,12 @@ export default async function playthrough(play) {
     // first, the pause right after it, so the freeze lands mid-animation
     // instead of racing a finished one.
     await click('#commit');
-    await page.evaluate(() => window.__undrawnPlatform.apply(true));
+    // pagehide is a navigation and retires the owner. Simulate the read-only
+    // visibility signal instead, restoring the browser getter after this step.
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
     const frozen = await state();
     assert.notEqual(frozen.animation, 'settled', 'the pause must land while the world is still animating');
     assert.equal(frozen.writes, before.writes + 1, 'the rewrite posted before the pause must still land');
@@ -2278,7 +2285,10 @@ export default async function playthrough(play) {
     assert(veilText.includes('已暂停'), `the veil must say the game is paused: ${veilText}`);
     await play.screenshot('r34-paused');
 
-    await page.evaluate(() => window.__undrawnPlatform.apply(false));
+    await page.evaluate(() => {
+      delete document.visibilityState;
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
     const resumed = await play.waitFor((s) => s && s.animation === 'settled', {
       read: READ, timeoutMs: 12_000,
     });
@@ -2894,5 +2904,148 @@ export default async function playthrough(play) {
     await page.setViewportSize({ width: 1280, height: 720 });
   });
 
-  return { requirements: 47, levelsCleared: cleared.length, cleared, performance: performanceReport };
+  const storedGame = () => play.page.evaluate(() => JSON.parse(localStorage.getItem('undrawn.save.v1') ?? '{}'));
+  await play.step('r48-return-to-unfinished-page', async () => {
+    await switchLevel('04');
+    await settle();
+    await tool('#reset');
+    await play.waitFor(s => !s.hasDraftChanges && s.writes === 0, { read: READ });
+    await toggle('F', 3, 2);
+    await toggle('T', 3, 3);
+    await commit();
+    await toggle('S', 3, 2);
+    const before = await play.waitFor(s => s.writes === 1 && s.conflictReasons.length > 0, { read: READ });
+    await waitForDom(() => JSON.parse(localStorage.getItem('undrawn.save.v1')).resume?.drafts.length === 2);
+    const recorded = (await storedGame()).resume;
+    await click('#daily-open');
+    await play.waitFor(s => s.levelId.startsWith('d'), { read: READ });
+    await settle();
+    await click('#level-select');
+    assert.equal(await count('.menu-level.unfinished[data-level="04"]'), 1);
+    await play.screenshot('r48-unfinished-mark');
+    await click('.menu-level[data-level="04"]');
+    const restored = await play.waitFor(s => s.levelId === '04' && s.writes === 1, { read: READ });
+    await settle();
+    assert.deepEqual(restored.residents, before.residents);
+    assert.deepEqual(restored.conflictReasons, before.conflictReasons);
+    assert.deepEqual((await storedGame()).resume, recorded);
+    assert(restored.canUndo && restored.canUndoDraft);
+    await play.screenshot('r48-return-from-daily');
+    await click('#undo');
+    await play.waitFor(s => !s.hasDraftChanges && s.writes === 1, { read: READ });
+    await click('#undo');
+    await play.waitFor(s => s.writes === 0, { read: READ });
+  });
+
+  await play.step('r49-tablet-focus-and-compare', async () => {
+    const page = play.page;
+    await switchLevel('24');
+    await settle();
+    await tool('#reset');
+    await settle();
+    await page.setViewportSize({ width: 820, height: 660 });
+    await settle();
+    const cell = '#sheet-F .pixel.editable:not(.on)';
+    const box = await page.locator(cell).first().boundingBox();
+    assert(box && box.width >= 38 && box.height >= 38);
+    await click(cell);
+    const before = await play.waitFor(s => s.hasDraftChanges, { read: READ });
+    await settle();
+    await play.screenshot('r49-focus');
+    await click('#sheet-mode');
+    assert.equal(await count('.view-panel:not([hidden])'), 3);
+    assert((await uiMetrics()).viewOverflowX <= 2);
+    await play.screenshot('r49-three-views');
+    await click('#sheet-mode');
+    await click('#tab-S');
+    assert.equal(await count('#sheet-S:not([hidden])'), 1);
+    assert.equal((await state()).draftEditCount, before.draftEditCount);
+    await click('#undo');
+    await play.waitFor(s => !s.hasDraftChanges, { read: READ });
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await settle();
+  });
+
+  await play.step('r50-portable-backup', async () => {
+    const page = play.page;
+    const before = await storedGame();
+    const board = await state();
+    await openMenuSection('settings');
+    const backup = page.waitForEvent('download', { timeout: 10_000 });
+    await click('#save-export');
+    const download = await backup;
+    const path = await download.path();
+    assert(path && download.suggestedFilename().endsWith('.json'));
+    await page.locator('#backup-file').setInputFiles({
+      name: 'invalid.json', mimeType: 'application/json', buffer: Buffer.from('{"save":1}'),
+    });
+    await waitForDom(() => document.querySelector('#backup-notice')?.textContent.includes('无效'));
+    assert((await text('#backup-notice')).includes('无效'));
+    assert.deepEqual(await storedGame(), before);
+    await play.screenshot('r50-reject-unrelated-file');
+    await page.locator('#backup-file').setInputFiles(path);
+    await page.locator('#progress-dialog[open]').waitFor({ timeout: 5_000 });
+    assert.equal(await text('#backup-notice'), '', 'a stale failure remained under the confirmation dialog');
+    await play.screenshot('r50-confirm');
+    await click('#progress-cancel');
+    assert.deepEqual(await storedGame(), before);
+    await page.locator('#backup-file').setInputFiles([]);
+    await page.locator('#backup-file').setInputFiles(path);
+    await click('#progress-confirm');
+    assert((await text('#backup-notice')).includes('已合并'));
+    assert.deepEqual((await storedGame()).cleared, before.cleared);
+    await play.screenshot('r50-merged');
+    await click('#menu-levels');
+    assert.equal((await state()).levelId, board.levelId);
+    assert.equal((await state()).writes, board.writes);
+    await download.delete();
+    await settle();
+  });
+
+  // A shared link goes through the worker's normal 01 boot. Neither that
+  // temporary board nor a second visit should drop either unfinished page.
+  await play.step('r51-shared-link-keeps-drafts', async () => {
+    await switchLevel('01');
+    await settle();
+    await tool('#reset');
+    await play.waitFor(s => s.levelId === '01' && !s.hasDraftChanges && s.writes === 0, { read: READ });
+    await click(pixel('F', 1, 0));
+    await play.waitFor(s => s.hasDraftChanges, { read: READ });
+    await waitForDom(() => !!JSON.parse(localStorage.getItem('undrawn.save.v1')).resume);
+    const draft = (await storedGame()).resume;
+    assert.equal(draft?.id, '01');
+    const route = new URL(play.page.url());
+    route.search = '?challenge=d20260104';
+    await play.page.goto(route.toString(), { waitUntil: 'domcontentloaded' });
+    await waitForDom(() => document.querySelector('#boot-loading')?.hidden === true, 30_000);
+    await play.waitFor(s => s.levelId === 'd20260104', { read: READ, timeoutMs: 30_000 });
+    await settle();
+    assert.deepEqual((await storedGame()).shelved.find(item => item.id === '01'), draft);
+    await click('.view-panel:not([hidden]) .pixel.editable');
+    await play.waitFor(s => s.hasDraftChanges, { read: READ });
+    const daily = (await storedGame()).resume;
+    assert.equal(daily?.id, 'd20260104');
+    await play.reload();
+    await play.waitFor(s => s.levelId === daily.id && s.hasDraftChanges, { read: READ, timeoutMs: 30_000 });
+    await settle();
+    assert.deepEqual((await storedGame()).resume, daily);
+    await play.screenshot('r51-share-reload');
+    await switchLevel('01');
+    await settle();
+    assert((await state()).hasDraftChanges);
+    assert.deepEqual((await storedGame()).resume, draft);
+    await play.screenshot('r51-preserved-first-page');
+    await openMenuSection('daily');
+    await click('#menu-pending summary');
+    await play.screenshot('r51-earlier-draft-list');
+    await click('#pending-list [data-level="d20260104"]');
+    await play.waitFor(s => s.levelId === daily.id && s.hasDraftChanges, { read: READ });
+    await settle();
+    assert.deepEqual((await storedGame()).resume, daily);
+    await click('#undo');
+    await play.waitFor(s => !s.hasDraftChanges, { read: READ });
+    await play.screenshot('r51-undo-on-return');
+  });
+
+  return { requirements: 51, levelsCleared: cleared.length, cleared, performance: performanceReport };
 }

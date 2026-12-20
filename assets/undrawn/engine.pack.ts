@@ -501,7 +501,7 @@ export const undrawnEngine: Plugin.Object<Record<string, never>> = {
     // render the OLD (completed) state and flash last level's clear plate.
     let pendingInput: UiToEngine | undefined;
     let disposing = false;
-    /** Set by the platform's pause/resume. A paused world steps no animation
+    /** Set by page visibility. A paused world steps no animation
      *  and accepts no input, so a walk that was in progress is still in
      *  progress when the player comes back. */
     let paused = false;
@@ -1358,7 +1358,7 @@ export const undrawnEngine: Plugin.Object<Record<string, never>> = {
 
     function stepAnimation(dt: number): void {
       const a = anim;
-      // Paused: time stops. Not "skip to the end" — the platform's pause is a
+      // Paused: time stops. Not "skip to the end" — the pause is a
       // promise that nothing moved while the player was away.
       if (paused || skipAnimation) return;
       const delta = Math.min(Math.max(dt, 0), 0.1);

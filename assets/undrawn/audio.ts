@@ -42,7 +42,7 @@ export interface AudioEngine {
   cue(name: Cue): void;
   setMuted(muted: boolean): void;
   readonly muted: boolean;
-  /** Freeze the audio clock (platform pause): no cue can sound until resume(). */
+  /** Freeze the audio clock (page hidden): no cue can sound until resume(). */
   suspend(): void;
   resume(): void;
   dispose(): void;

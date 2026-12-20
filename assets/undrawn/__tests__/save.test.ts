@@ -4,7 +4,7 @@ import {
   SAVE_KEY, SAVE_VERSION, PRACTICE_DAILY_GOAL, dailyCleared, dailyCovered, emptySave, hasProgress,
   mendAvailable, mendedToday, mergeSaves, practiceTrio, readSave, weekProgress, writeSave, clearSave,
   recordClear, recordClearWithPar, recordDailyClear, visibleStreak, allCleared, saveLevelIsValid,
-  browserStorage, reconcileCloudSave, type StorageLike, type SaveData,
+  browserStorage, type StorageLike, type SaveData,
 } from '../save';
 import { parseGeneratedLevelId, practiceTrioIds } from '../../core/level-id';
 
@@ -25,7 +25,7 @@ it('keeps only valid local replay data without letting a bad replay erase scores
   writeSave(store, local);
   expect(readSave(store).resume).toEqual(resume);
   expect(mergeSaves(local, emptySave()).resume).toEqual(resume);
-  expect(mergeSaves(emptySave(), local).resume).toBeUndefined();
+  expect(mergeSaves(emptySave(), local).resume).toEqual(resume);
   for (const bad of [{ id: '05' }, { hints: -1 }, { drafts: [null] }, { writes: ['2'] }]) {
     store.raw.set(SAVE_KEY, JSON.stringify({ ...local, resume: { ...resume, ...bad } }));
     expect(readSave(store).resume).toBeUndefined();
@@ -139,24 +139,24 @@ describe('save layer', () => {
     expect(readSave(store)).toEqual(emptySave());
   });
 
-  it('keeps cloud progress when a fresh device has only changed settings', () => {
+  it('keeps backed-up progress when a fresh device has only changed settings', () => {
     const local = { ...emptySave(), muted: true, at: 200 };
     const remote = { ...recordClear(emptySave(), '03', 1), at: 100 };
-    const merged = reconcileCloudSave(local, remote, 'player-a');
+    const merged = mergeSaves(local, remote);
     expect(merged.cleared).toEqual(['03']);
     expect(merged.muted).toBe(true);
   });
 
-  it('round-trips an explicit clear and retries it only against older saves for that account', () => {
+  it('drops retired account data and malformed identifiers without losing valid progress', () => {
     const store = memory();
-    const cleared = { ...emptySave(), at: 200, cloudReset: { accountId: 'player-a', at: 200 } };
-    writeSave(store, cleared);
-    const local = readSave(store);
-    expect(local).toEqual(cleared);
-    const remote = { ...recordClear(emptySave(), '03', 1), at: 100 };
-    expect(reconcileCloudSave(local, remote, 'player-a')).toEqual(cleared);
-    expect(reconcileCloudSave(local, remote, 'player-b').cleared).toEqual(['03']);
-    expect(reconcileCloudSave(local, { ...remote, at: 300 }, 'player-a').cleared).toEqual(['03']);
+    store.raw.set(SAVE_KEY, JSON.stringify({
+      ...emptySave(), cleared: ['03', ['04']], flawless: ['03', ['04']],
+      cloudReset: { accountId: 'former-player', at: 200 },
+    }));
+    const save = readSave(store);
+    expect(save.cleared).toEqual(['03']);
+    expect(save.flawless).toEqual(['03']);
+    expect(JSON.stringify(save)).not.toContain('former-player');
   });
 });
 
@@ -512,7 +512,7 @@ describe('daily streak', () => {
   });
 });
 
-describe('cloud merge', () => {
+describe('progress merge', () => {
   it('unions progress from both devices and keeps the better result', () => {
     const a: SaveData = {
       ...emptySave(), started: true, levelId: '02', cleared: ['01'], best: { '01': 3, '02': 5 },

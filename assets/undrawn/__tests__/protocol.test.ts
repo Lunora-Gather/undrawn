@@ -33,7 +33,7 @@ describe('parseUiMessage', () => {
       .toEqual({ channel: UNDRAWN_CHANNEL, version: V, kind: 'palette', cvd: true });
   });
 
-  it('carries the platform pause only as a real boolean', () => {
+  it('carries the background pause only as a real boolean', () => {
     // A pause with no flag would freeze the world for good (or not at all), so
     // the guard is as strict as the palette's.
     expect(parseUiMessage(wrap({ kind: 'pause', paused: true })))

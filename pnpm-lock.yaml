@@ -169,9 +169,6 @@ importers:
       '@forgeax/engine':
         specifier: 0.5.0
         version: 0.5.0(f396ef0fb51bb1f45411ccf52e9f321a)
-      zaohua-platform-sdk:
-        specifier: file:./vendor/zaohua-platform-sdk
-        version: file:vendor/zaohua-platform-sdk
     devDependencies:
       '@types/node':
         specifier: 20.19.40
@@ -1465,9 +1462,6 @@ packages:
     engines: {node: '>= 14.6'}
     hasBin: true
 
-  zaohua-platform-sdk@file:vendor/zaohua-platform-sdk:
-    resolution: {directory: vendor/zaohua-platform-sdk, type: directory}
-
   zod@4.6.7:
     resolution: {integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==}
 
@@ -2476,7 +2470,5 @@ snapshots:
   ws@8.22.0: {}
 
   yaml@2.9.1: {}
-
-  zaohua-platform-sdk@file:vendor/zaohua-platform-sdk: {}
 
   zod@4.6.7: {}

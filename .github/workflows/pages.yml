@@ -33,8 +33,10 @@ jobs:
           pnpm exec forgeax project check --json
           pnpm test
           pnpm typecheck
+          pnpm lint
+          pnpm format:check
           pnpm exec forgeax project build --base /undrawn/ --json
-      - name: Play the first level in native Safari
+      - name: Solve level 01 and resume a level 02 draft in native Safari
         run: |
           python3 -m venv "$RUNNER_TEMP/browser"
           source "$RUNNER_TEMP/browser/bin/activate"
@@ -45,7 +47,7 @@ jobs:
         if: always()
         with:
           name: safari-diagnostic
-          path: safari-error.png
+          path: safari-*.png
           if-no-files-found: ignore
           retention-days: 1
       - uses: actions/upload-pages-artifact@v5

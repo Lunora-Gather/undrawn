@@ -1,6 +1,6 @@
 {
   "id": "undrawn",
-  "name": "undrawn",
+  "name": "未绘 · UNDRAWN",
   "schemaVersion": "3.0.0",
   "assetRoots": [
     "assets"
@@ -9,6 +9,7 @@
     "@forgeax/engine/content"
   ],
   "roots": {
+    "build": "ba26d726-dd22-5304-a86f-3be6bb82f1d4",
     "engine": "869e71a3-7d46-5ef0-ba32-12f1f20de3f6",
     "frontend": "f493f31c-7b36-5717-916c-6d86bd26cbd2"
   }

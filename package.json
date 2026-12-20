@@ -46,8 +46,7 @@
     }
   },
   "dependencies": {
-    "@forgeax/engine": "0.5.0",
-    "zaohua-platform-sdk": "file:./vendor/zaohua-platform-sdk"
+    "@forgeax/engine": "0.5.0"
   },
   "devDependencies": {
     "@types/node": "20.19.40",
