@@ -24,6 +24,14 @@ class PagesHandler(SimpleHTTPRequestHandler):
         super().end_headers()
 
 
+def capture_controls(browser, name):
+    # Safari's viewport screenshot can be all white on hosted Macs even
+    # when element snapshots work. Keep the visible editor for diagnosis.
+    shell = browser.find_element(By.ID, "app-shell")
+    if not shell.screenshot(f"safari-{name}-ui.png"):
+        raise RuntimeError("Could not save the Safari editor snapshot")
+
+
 def play(browser, url):
     # GPU and worker startup may take over a minute on a virtual Mac.
     transient = (ElementClickInterceptedException, ElementNotInteractableException, StaleElementReferenceException)
@@ -63,7 +71,7 @@ def play(browser, url):
         const save = JSON.parse(localStorage.getItem('undrawn.save.v1') || '{}');
         return save.resume?.id === '02' && save.resume.drafts.length > 1;
     """))
-    browser.save_screenshot("safari-draft.png")
+    capture_controls(browser, "draft")
     print("Reached level 02. Reloading in Safari", browser.capabilities.get("browserVersion"), flush=True)
     browser.refresh()
     wait.until(conditions.text_to_be_present_in_element((By.ID, "menu-continue-label"), "回响"))
@@ -74,7 +82,21 @@ def play(browser, url):
     wait.until(conditions.visibility_of_element_located((By.CSS_SELECTOR, cell + '[aria-pressed="false"]')))
     click(cell)
     wait.until(conditions.visibility_of_element_located(selected))
-    browser.save_screenshot("safari-resumed.png")
+    capture_controls(browser, "resumed")
+    # Test a separate canvas, leaving the game's rendering context untouched.
+    # An unavailable compositor is distinct from a failure to restore a move.
+    if not browser.execute_script("""
+        try {
+            const test = document.createElement('canvas');
+            test.width = test.height = 4;
+            const ctx = test.getContext('2d');
+            ctx.fillStyle = '#287e72';
+            ctx.fillRect(0, 0, 4, 4);
+            return ctx.getImageData(1, 1, 1, 1).data[3] === 255;
+        } catch { return false; }
+    """):
+        print("::warning::Safari cannot read an independent test canvas on this host. "
+              "The interaction and save checks do not verify the 3D image.", flush=True)
     print("Safari resumed level 02, restored the draft, undid it and accepted another move.", flush=True)
 
 
