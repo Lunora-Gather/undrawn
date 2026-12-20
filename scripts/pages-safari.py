@@ -33,11 +33,12 @@ def capture_controls(browser, name):
 
 
 def play(browser, url):
-    # GPU and worker startup may take over a minute on a virtual Mac.
+    # Hosted Macs without a WebGPU adapter can take over four minutes to
+    # present the first frame. Only the two cold launches need this budget.
     transient = (ElementClickInterceptedException, ElementNotInteractableException, StaleElementReferenceException)
     wait = WebDriverWait(browser, 240, ignored_exceptions=transient)
 
-    def click(selector):
+    def click(selector, *, starting=False):
         # Safari may expose the menu before the engine has painted its first frame.
         def activate(driver):
             element = driver.find_element(By.CSS_SELECTOR, selector)
@@ -50,13 +51,14 @@ def play(browser, url):
             element.click()
             return True
 
-        wait.until(activate, f"Waiting for {selector}")
+        waiter = WebDriverWait(browser, 360, ignored_exceptions=transient) if starting else wait
+        waiter.until(activate, f"Waiting for {selector}")
 
     def level_two():
         wait.until(conditions.text_to_be_present_in_element((By.ID, "level-title"), "回响"))
 
     browser.get(url)
-    click("#menu-start")
+    click("#menu-start", starting=True)
     click('.pixel[data-view="F"][data-a="1"][data-b="0"]')
     click("#commit")
     click("#next")
@@ -75,7 +77,7 @@ def play(browser, url):
     print("Reached level 02. Reloading in Safari", browser.capabilities.get("browserVersion"), flush=True)
     browser.refresh()
     wait.until(conditions.text_to_be_present_in_element((By.ID, "menu-continue-label"), "回响"))
-    click("#menu-continue")
+    click("#menu-continue", starting=True)
     level_two()
     wait.until(conditions.visibility_of_element_located(selected))
     click("#undo")
