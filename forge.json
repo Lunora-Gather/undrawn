@@ -1,0 +1,15 @@
+{
+  "id": "undrawn",
+  "name": "undrawn",
+  "schemaVersion": "3.0.0",
+  "assetRoots": [
+    "assets"
+  ],
+  "assetLibraries": [
+    "@forgeax/engine/content"
+  ],
+  "roots": {
+    "engine": "869e71a3-7d46-5ef0-ba32-12f1f20de3f6",
+    "frontend": "f493f31c-7b36-5717-916c-6d86bd26cbd2"
+  }
+}

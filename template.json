@@ -1,0 +1,6 @@
+{
+  "id": "undrawn",
+  "purpose": "three-view voxel puzzle game",
+  "defaultIdentity": { "name": "undrawn", "packageName": "@local/undrawn" },
+  "journeys": ["typecheck", "unit", "browser"]
+}

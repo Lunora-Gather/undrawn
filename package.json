@@ -1,0 +1,59 @@
+{
+  "name": "@local/undrawn",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "packageManager": "pnpm@12.15.0",
+  "scripts": {
+    "dev": "forgeax dev start",
+    "build": "forgeax project build --json",
+    "package": "forgeax project package",
+    "serve": "forgeax project preview",
+    "preview": "forgeax project preview",
+    "check": "forgeax project check",
+    "test": "forgeax project test",
+    "typecheck": "pnpm exec tsc --noEmit",
+    "play": "forgeax project play scripts/playthrough.mjs --require-ui --json",
+    "verify": "forgeax dev verify --json",
+    "smoke": "node scripts/cdp-smoke.mjs",
+    "lint": "node scripts/lint.mjs",
+    "format": "node scripts/format.mjs",
+    "format:check": "node scripts/format.mjs --check"
+  },
+  "forgeax": {
+    "metrics": {
+      "bundle-size": {
+        "enabled": false,
+        "reason": "UNDRAWN builds procedural voxels from source; no release size budget has been agreed with the owner"
+      },
+      "fps": {
+        "enabled": false,
+        "reason": "turn-based puzzle has no continuous-motion benchmark harness"
+      },
+      "bench": {
+        "enabled": false,
+        "reason": "no engine benchmark app in this project; costs are covered by the exhaustive core tests"
+      },
+      "gate": {
+        "enabled": false,
+        "reason": "browser acceptance is the explicit pnpm play / pnpm verify commands; a blocked owner browser is reported as unverified, never passed"
+      },
+      "spike-report": {
+        "enabled": false,
+        "reason": "UNDRAWN is a shipped vertical slice, not a spike app"
+      }
+    }
+  },
+  "dependencies": {
+    "@forgeax/engine": "0.5.0",
+    "zaohua-platform-sdk": "file:./vendor/zaohua-platform-sdk"
+  },
+  "devDependencies": {
+    "@types/node": "20.19.40",
+    "@webgpu/types": "0.1.71",
+    "tsx": "4.23.1",
+    "typescript": "6.0.3",
+    "vitest": "4.1.12"
+  }
+}

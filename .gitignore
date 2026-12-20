@@ -1,0 +1,27 @@
+dist/
+node_modules/
+.forgeax/
+.assetlib/
+# Acceptance screenshots are evidence and must be committable; everything else
+# under artifacts/ (play reports, transient captures) stays ignored. Generated
+# PNGs are reproducible local evidence, so keep them out of the commit history.
+artifacts/*
+!artifacts/acceptance/
+!artifacts/acceptance/.gitkeep
+artifacts/acceptance/*.png
+.game-builder/state/
+.env
+*.log
+.game-builder/covers/
+.game-builder/artifacts/
+.game-builder/reference/
+
+# Local tools and platform bindings
+.game-builder/
+.cobun/
+.trae/
+.workbuddy/
+.screenshots/
+.DS_Store
+.env.*
+!.env.example
