@@ -12,6 +12,14 @@ from selenium.webdriver.support import expected_conditions as conditions
 from selenium.webdriver.support.ui import WebDriverWait
 
 
+class PagesHandler(SimpleHTTPRequestHandler):
+    """Match Pages caching for the engine's module and worker requests."""
+
+    def end_headers(self):
+        self.send_header("Cache-Control", "public, max-age=600")
+        super().end_headers()
+
+
 def play(browser, url):
     # GPU and worker startup may take over a minute on a virtual Mac.
     wait = WebDriverWait(
@@ -56,7 +64,7 @@ def play(browser, url):
 
 with TemporaryDirectory() as root:
     Path(root, "undrawn").symlink_to(Path("dist").resolve(), target_is_directory=True)
-    handler = partial(SimpleHTTPRequestHandler, directory=root)
+    handler = partial(PagesHandler, directory=root)
     with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
         Thread(target=server.serve_forever, daemon=True).start()
         with webdriver.Safari() as browser:
