@@ -59,7 +59,7 @@ export function setupBackups(shell: HTMLElement, actions: BackupActions): () => 
       const continuation = !local.started ? '可从备份进度继续。'
         : !local.resume && changes.resume ? '继续时将恢复备份中这关的进度。'
           : '保留当前关卡，同题草稿以本机为准。';
-      const description = '战役通关 ' + local.cleared.length + ' → ' + changes.cleared.length
+      const description = '旅程通关 ' + local.cleared.length + ' → ' + changes.cleared.length
         + ' 关。合并每日题和练习记录，保留更好的成绩和本机设置。'
         + continuation;
       actions.confirm(input, description, () => {

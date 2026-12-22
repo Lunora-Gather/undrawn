@@ -129,10 +129,9 @@ export function diagnoseStuck(
     let blocked: Coord3 | null = null;
     let text: string;
     if (findPath(runtime.position, target, world)) {
-      // Normally unreachable: commit() advances residents immediately. Do NOT
-      // tell the player to press "改写世界" — the button is disabled without
-      // a draft change, so the old instruction was a dead end.
-      text = `${base}：通路已连上，居民尚未出发`;
+      // A rewrite advances at most one stop. The next leg may already
+      // be clear when a resident reaches a checkpoint.
+      text = `${base}：通路已连上 · 每次改写只走一站，下次记得留住这段路`;
     } else {
       const gap = reachableGap(runtime.position, target, world.voxels, level.size, world);
       missing = gap.missing;
@@ -153,22 +152,34 @@ export function diagnoseStuck(
   return out;
 }
 
+export interface RouteGap {
+  voxel: string;
+  missing: boolean;
+}
+
 /**
  * UI-ready lines. Two is enough: more would cover the blocks with text. The
  * hidden residents are still counted so the player is never misled into
  * thinking only the two named ones are stranded.
  */
-export function stuckMessages(
+export function routeFeedback(
   level: LevelData,
   progress: Progress,
   world: WorldState,
   limit = 2,
-): string[] {
+): { stuck: string[]; routeGaps: RouteGap[] } {
   const all = diagnoseStuck(level, progress, world);
-  const lines = all.slice(0, limit).map((r) => r.text);
+  const visible = all.slice(0, limit);
+  const lines = visible.map((r) => r.text);
+  // Offer navigation only for coordinates the player can already read.
+  const routeGaps: RouteGap[] = [];
+  for (const { missing, blocked } of visible) {
+    const at = missing ?? blocked;
+    if (at) routeGaps.push({ voxel: key3(...at), missing: !!missing });
+  }
   const hidden = all.length - lines.length;
   if (hidden > 0 && lines.length > 0) {
     lines[lines.length - 1] += ` …另有 ${hidden} 位居民未抵达`;
   }
-  return lines;
+  return { stuck: lines, routeGaps };
 }

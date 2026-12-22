@@ -3,6 +3,7 @@ import type { GameHost } from '@forgeax/engine/app';
 import type {
   UiMessage, EngineToUi, EngineMessage, AnimationPhase, HintCell, HintMessage, LevelStatic,
 } from './protocol.ts';
+import { sameCheckpoint } from '../core/checkpoint.ts';
 import type { Mechanic, ViewKind } from '../core/types.ts';
 import {
   dateKeyFromLevelId, isCampaignLevelId, isDailyLevelId, isPracticeLevelId, parseGeneratedLevelId,
@@ -11,14 +12,17 @@ import { dailyTier, practiceLevelId, TIERS, weeklyTheme, type Tier } from '../co
 import { practiceTrioIds, shiftDateKey } from '../core/level-id.ts';
 import { UNDRAWN_CHANNEL, UNDRAWN_PROTOCOL_VERSION } from './protocol.ts';
 import { controlStyles } from './controls.ts';
+import { companionViews, conflictHeadline, conflictTargets, projections, routeTargets, type DrawingTarget } from './drawing-guide.ts';
+import { projectCompass } from './compass.ts';
 import { createAudio } from './audio.ts';
 import {
   allCleared, attemptFor, browserStorage, changePage, continueLevel, dailyCleared, emptySave, mendAvailable,
-  mendedToday, outsideCampaign, practiceTrio, readSave, recordClearWithPar, saveLevelIsValid,
-  visibleStreak, weekProgress, writeSave, type SaveData,
+  mendedToday, outsideCampaign, practiceTrio, observeSave, reconcileBoard, recordClearWithPar, saveLevelIsValid,
+  SAVE_KEY, visibleStreak, weekProgress, type SaveData,
 } from './save.ts';
 import { TEMPLATE } from './ui-template.ts';
 import { CSS } from './ui-styles.ts';
+import { titleStyles } from './title-page.ts';
 import { setupBackups } from './backup-ui.ts';
 
 /** The player's local calendar day, which is what a "daily" puzzle is keyed on. */
@@ -145,21 +149,21 @@ function hoverText(view: ViewKind, a: number, b: number): string {
  * threshold. The first tag is the invariant, the last is the compact headline.
  */
 const MECHANIC_RULES: Record<Mechanic, string> = {
-  intersection: '关闭一格会移除这条线上的可改写方块',
-  ghost: '保护空间必须留空 · 草稿期就会标红冲突',
-  'multi-resident': '多位居民同时寻路 · 一次改写可能只送达部分人',
-  checkpoint: '依次抵达同色菱形检查点，最后前往星纹终点',
-  'time-rewrite': '同一格要反复改写 · 时间才是第四张图纸',
-  phase: '相位一次只亮一组 · 混开会撞出幽灵方块',
-  return: '绕回原点不等于重来 · 抵达过的桥还要再亮一次',
-  height: '主视图和侧视图的行号表示高度 · 桥面要齐平，头顶留一格',
+  intersection: '关闭一格，会移除它控制的整列可改写方块。',
+  ghost: '保护区必须留空。出现红框时，点「定位」查看相关格子。',
+  'multi-resident': '所有居民一起出发，可以分几次送达。',
+  checkpoint: '按顺序经过同色菱形检查点，再去星标终点。',
+  'time-rewrite': '一段路用完后，可以收起它，再把桥搭到别处。',
+  phase: '一组路只用一对主视格和侧视格。混开可能会在保护区生成方块。',
+  return: '去程走过的桥，返程可能还要再搭一次。',
+  height: '主视图和侧视图的行号表示高度。桥面要齐平，头顶要留一格。',
 };
 
 function ruleFacts(s: Snapshot): { facts: string; points: string[] } {
   const views = ['F', 'T', 'S'] as const;
   const editable = views.reduce((n, v) => n + s.views[v].editable.length, 0);
   const parts = [`${editable} 格可改写`];
-  if (s.mechanics.includes('ghost')) parts.push(`${s.protectedCount} 处保护空间`);
+  if (s.mechanics.includes('ghost')) parts.push(`${s.protectedVoxels.length} 处保护空间`);
   if (s.mechanics.includes('checkpoint')) parts.push(`${s.checkpointCount} 个检查点`);
   parts.push(`最少 ${s.minWrites} 次改写`);
   const points = s.mechanics.map((m) => MECHANIC_RULES[m] ?? '本关新增机制');
@@ -200,7 +204,8 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
   const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
   const syncMotion = (): void => send({ kind: 'motion', reduced: motionQuery.matches });
   const storage = browserStorage();
-  let save: SaveData = readSave(storage);
+  const saveFile = observeSave(storage);
+  let save: SaveData = saveFile.initial;
   const audio = createAudio();
   audio.setMuted(save.muted);
   // The saved colour-vision switch is applied before the first panel is built,
@@ -229,13 +234,18 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
     // A paused game takes no input. The pause message itself must still pass,
     // and so must a viewport resize: it only keeps the projection honest.
     if (paused && msg.kind !== 'pause' && !(msg.kind === 'camera' && msg.action === 'aspect')) return;
+    if (msg.kind === 'camera' && msg.action !== 'aspect') {
+      compassNode.toggleAttribute('data-adjusted', msg.action !== 'reset');
+    } else if (msg.kind === 'level' || msg.kind === 'next' || msg.kind === 'reset') {
+      compassNode.removeAttribute('data-adjusted');
+    }
     port.postMessage({
       channel: UNDRAWN_CHANNEL, version: UNDRAWN_PROTOCOL_VERSION, ...msg,
     });
   };
 
   const style = document.createElement('style');
-  style.textContent = CSS + controlStyles;
+  style.textContent = CSS + controlStyles + titleStyles;
   root.appendChild(style);
 
   const shell = document.createElement('div');
@@ -285,18 +295,18 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
   const goalNode = el<HTMLElement>('#rule-goal');
   const toggleNode = el<HTMLButtonElement>('#rule-toggle');
   const detailNode = el<HTMLElement>('#rule-detail');
+  const demoSwitches = [...detailNode.querySelectorAll<HTMLButtonElement>('button[data-demo]')];
+  const demoResult = el<HTMLOutputElement>('#demo-result');
   const detailBadgeNode = el<HTMLElement>('#detail-badge');
   const detailGoalNode = el<HTMLElement>('#detail-goal');
   const detailFactsNode = el<HTMLElement>('#detail-facts');
   const detailPointsNode = el<HTMLElement>('#detail-points');
   const phaseDetailNode = el<HTMLDetailsElement>('#phase-detail');
   const phaseDetailRowsNode = el<HTMLElement>('#phase-detail-rows');
-  const clearCardNode = el<HTMLElement>('#clear-card');
   const clearNextNode = el<HTMLElement>('#clear-next');
   const clearHookNode = el<HTMLButtonElement>('#clear-hook');
   const clearShareNode = el<HTMLButtonElement>('#clear-share');
   const clearMiniNode = el<HTMLElement>('#clear-mini');
-  const clearSummaryNode = el<HTMLElement>('#clear-summary');
   const clearParNode = el<HTMLElement>('#clear-par');
   const guideNode = el<HTMLElement>('#guide');
   const coachNode = el<HTMLElement>('#coach');
@@ -307,11 +317,12 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
   const coachTextNode = el<HTMLElement>('#coach-text');
   const feedbackNode = el<HTMLElement>('#feedback');
   const readNoteNode = el<HTMLButtonElement>('#read-note');
+  const locateNode = el<HTMLButtonElement>('#locate-note');
   const fullNoteNode = el<HTMLElement>('#full-note');
   const a11yDiagnosisNode = el<HTMLElement>('#a11y-diagnosis');
   const animNode = el<HTMLElement>('#anim-status');
   const animTextNode = el<HTMLElement>('#anim-text');
-  const compassNode = el<HTMLElement>('#compass');
+  const compassNode = el<HTMLButtonElement>('#compass');
   const compassAxes = {
     x: el<SVGLineElement>('#compass-axis-x'),
     y: el<SVGLineElement>('#compass-axis-y'),
@@ -341,6 +352,7 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
   const menuHomeNode = el<HTMLElement>('#menu-home');
   const menuBackNode = el<HTMLButtonElement>('#menu-back');
   const menuIntroNode = el<HTMLElement>('#menu-intro');
+  const menuIntroText = menuIntroNode.textContent;
   const menuCampaignSummaryNode = el<HTMLElement>('#menu-campaign-summary');
   const menuDailySummaryNode = el<HTMLElement>('#menu-daily-summary');
   const menuPages = {
@@ -426,31 +438,52 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
   let mobileView: ViewKind = 'F';
   let paintValue: boolean | undefined;
   let lastPaintKey = '';
+  let tap: { id: number; x: number; y: number; pixel: HTMLButtonElement } | undefined;
   const mobileFocus = (): boolean => window.innerWidth <= 560;
   // Wide boards need space for seven coordinates per axis. At tablet
   // widths offer a readable sheet by default without losing the overview.
   let focusOverride: boolean | undefined;
+  const verticalTabs = (): boolean => innerWidth > 560 && innerWidth <= 1100 && innerHeight <= 380;
   const compactEditor = (): boolean => mobileFocus() || (innerWidth <= 1100 && innerHeight <= 560);
   const boardWidth = (): number => state ? Math.max(state.size[0], state.size[2]) : 0;
   const canZoomSheets = (): boolean => !compactEditor() && boardWidth() >= 5;
   const singleSheet = (): boolean => compactEditor() || (canZoomSheets()
     && (focusOverride ?? (innerWidth < 1100 && boardWidth() > 5)));
 
-  /** The full rule sheet is one click away at every level and viewport. It is
-   *  the safety net for a rail too short for even the mini plate. */
+  // The example is intentionally local to the rules. It cannot issue an
+  // engine action, consume a hint or modify a saved drawing.
+  function showIntersection(): void {
+    const solid = demoSwitches.every(button => button.getAttribute('aria-pressed') === 'true');
+    demoResult.toggleAttribute('data-off', !solid);
+    demoResult.querySelector('span')!.textContent = solid ? '有方块' : '无方块';
+  }
+  for (const button of demoSwitches) {
+    button.addEventListener('click', () => {
+      button.setAttribute('aria-pressed', String(button.getAttribute('aria-pressed') !== 'true'));
+      showIntersection();
+      audio.cue('toggle');
+    });
+  }
+
   const setDetail = (open: boolean): void => {
-    const restore = detailOpen && !open && detailNode.contains(document.activeElement);
+    const restore = detailOpen && !open;
     detailOpen = open;
     detailNode.hidden = !open;
-    // The sheet is now a content-height popover, so the rail plate behind it
-    // would otherwise show the same rules twice below the sheet's bottom edge.
+    scrollNode.inert = dockNode.inert = compassNode.inert = open;
     shell.dataset.detail = open ? 'open' : '';
     toggleNode.setAttribute('aria-expanded', String(open));
     toggleNode.classList.toggle('active', open);
     if (open) {
+      endPaint();
+      toolsNode.hidePopover();
+      fullNoteNode.hidePopover();
+      for (const button of demoSwitches) button.setAttribute('aria-pressed', 'true');
+      showIntersection();
       detailNode.scrollTop = 0;
       detailNode.querySelector('button')?.focus({ preventScroll: true });
-    } else if (restore) toggleNode.focus({ preventScroll: true });
+    } else if (restore) {
+      toggleNode.focus({ preventScroll: true });
+    }
     renderCoach();
   };
 
@@ -493,65 +526,28 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
     console.error('[UNDRAWN] protocol version mismatch');
   };
 
-  /**
-   * Rotate the 3-axis compass from the engine's live camera heading. Each
-   * world axis is coloured by the drawing that FIXES it, so the player can read
-   * "looking down Y = top view T(x,z)" straight off the widget. Screen layout:
-   * the camera sits at direction d from the target; right/up span the screen;
-   * an axis pointing AT the camera projects short and is drawn as a hub dot.
-   */
+  let lastYaw = NaN, lastPitch = NaN;
   function renderHeading(yaw: number, pitch: number, distance: number, aspect: number): void {
     worldArea.dataset.cameraDistance = String(distance);
     worldArea.dataset.cameraAspect = String(aspect);
-    const sy = Math.sin(yaw), cy = Math.cos(yaw);
-    const sp = Math.sin(pitch), cp = Math.cos(pitch);
-    // Camera offset direction (target -> eye), matching engine.applyCamera().
-    const dir = [cp * sy, sp, cp * cy] as const;
-    // Screen basis from quat.fromLookAt(pos, target, +Y): right = d x +Y,
-    // up = right x d. Project each world axis onto it.
-    const right = [cy, 0, -sy] as const;
-    const up = [-sp * sy, cp, -sp * cy] as const;
-    const radius = 34;
-    const axes = ['x', 'y', 'z'] as const;
-    const worldAxis = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] } as const;
-    for (const k of axes) {
-      const a = worldAxis[k];
-      const px = a[0] * right[0] + a[1] * right[1] + a[2] * right[2];
-      const py = -(a[0] * up[0] + a[1] * up[1] + a[2] * up[2]); // SVG y is down
-      const depth = a[0] * dir[0] + a[1] * dir[1] + a[2] * dir[2];
-      // Foreshorten an axis that points toward/away from the eye; clamp so the
-      // label never collapses onto the hub.
-      const foreshorten = Math.max(0.28, Math.sqrt(Math.max(0, 1 - depth * depth)));
-      const len = radius * foreshorten;
-      const norm = Math.hypot(px, py) || 1;
-      const ex = 50 + (px / norm) * len;
-      const ey = 50 + (py / norm) * len;
-      const line = compassAxes[k];
-      line.setAttribute('x2', ex.toFixed(2));
-      line.setAttribute('y2', ey.toFixed(2));
-      // A near-horizontal axis (>|0.3| vertical) gets its label to the side;
-      // otherwise keep it at the tip but nudge clear of the ring.
-      const label = compassLabels[k];
-      const lx = 50 + (px / norm) * (radius + 11);
-      const ly = 50 + (py / norm) * (radius + 11);
-      label.setAttribute('x', Math.max(6, Math.min(94, lx)).toFixed(2));
-      label.setAttribute('y', Math.max(8, Math.min(96, ly + 3)).toFixed(2));
+    if (yaw === lastYaw && pitch === lastPitch) return;
+    lastYaw = yaw;
+    lastPitch = pitch;
+    const { labels, view, alignment } = projectCompass(yaw, pitch);
+    for (const { key, x, y, lx, ly } of labels) {
+      compassAxes[key].setAttribute('x2', x.toFixed(2));
+      compassAxes[key].setAttribute('y2', y.toFixed(2));
+      compassLabels[key].setAttribute('x', lx.toFixed(2));
+      compassLabels[key].setAttribute('y', ly.toFixed(2));
     }
-    // Which drawing does the eye look straight down? Largest |axis·dir| wins.
-    const aligned: Record<'x' | 'y' | 'z', number> = {
-      x: Math.abs(dir[0]), y: Math.abs(dir[1]), z: Math.abs(dir[2]),
-    };
-    const dominant = axes.reduce((best, k) => aligned[k] > aligned[best] ? k : best, 'y');
-    const viewByAxis = {
-      x: { key: 'S', text: '侧视 S(z,y)', tone: 'purple' },
-      y: { key: 'T', text: '俯视 T(x,z)', tone: 'gold' },
-      z: { key: 'F', text: '主视 F(x,y)', tone: 'blue' },
-    } as const;
-    const view = viewByAxis[dominant];
-    compassViewNode.textContent = view.text;
-    compassNode.dataset.view = view.key;
-    compassNode.dataset.tone = view.tone;
-    compassNode.dataset.aligned = aligned[dominant].toFixed(2);
+    if (view !== compassNode.dataset.view) {
+      const name = VIEW_META[view].name;
+      compassViewNode.textContent = name.slice(0, 2) + ' ' + view;
+      compassNode.dataset.view = view;
+      compassNode.title = '接近' + name + ' · 点击复位视角';
+      compassNode.setAttribute('aria-label', '复位视角，当前接近' + name);
+    }
+    compassNode.dataset.aligned = alignment.toFixed(2);
   }
 
   const onMessage = (event: MessageEvent) => {
@@ -676,7 +672,7 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
 
   /** Settings and progress use the same storage key as previous releases. */
   function saveLocally(): void {
-    const ok = writeSave(storage, save);
+    const ok = saveFile.write(save);
     if (ok === localSaved) return;
     localSaved = ok;
     renderSaveStatus();
@@ -721,16 +717,16 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
 
   /** Human label for any level id, including the generated pages the tab row
    *  knows nothing about. Never shows a raw `d20261207` to a player. */
-  function levelLabel(id: string): string {
+  function levelLabel(id: string, short = false): string {
     if (isCampaignLevelId(id)) return state?.levelTabs.find((t) => t.id === id)?.label ?? id;
     const spec = parseGeneratedLevelId(id);
     if (spec?.kind === 'daily') {
       const [, month, day] = spec.dateKey.split('-');
-      return `每日一题 · ${Number(month)}月${Number(day)}日`;
+      return short ? `每日 · ${Number(month)}/${Number(day)}` : `每日一题 · ${Number(month)}月${Number(day)}日`;
     }
     if (spec?.kind === 'practice') {
       const label = practiceTrioIds(todayKey()).some((page) => page === id) ? '今日练习' : '随机练习';
-      return `${label} · ${TIERS[spec.tier].label}`;
+      return `${short ? '练习' : label} · ${TIERS[spec.tier].label}`;
     }
     return id;
   }
@@ -854,8 +850,8 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
   function applyCvd(on: boolean): void {
     cvdOn = on;
     shell.dataset.cvd = on ? 'true' : 'false';
-    for (const panel of shell.querySelectorAll<HTMLElement>('.view-panel')) {
-      const view = panel.dataset.view as ViewKind;
+    for (const panel of shell.querySelectorAll<HTMLElement>('.view-panel, button[data-demo]')) {
+      const view = (panel.dataset.view ?? panel.dataset.demo) as ViewKind;
       const accent = accentOf(view);
       panel.style.setProperty('--accent', accent.color);
       panel.style.setProperty('--accent-ink', accent.ink);
@@ -870,7 +866,7 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
   function campaignRestartNeedsConfirmation(): boolean {
     return (!!save.resume && isCampaignLevelId(save.levelId)) || !!save.shelved?.some(entry => isCampaignLevelId(entry.id))
       || save.cleared.length > 0 || Object.keys(save.best).length > 0
-      || (!!state?.hasChanges && isCampaignLevelId(state.levelId))
+      || (!openingMenu && !persistencePaused && !!state?.hasChanges && isCampaignLevelId(state.levelId))
       || (save.started && isCampaignLevelId(save.levelId) && save.levelId !== '01');
   }
 
@@ -883,14 +879,14 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
     menuContinueNode.disabled = !canContinue;
     menuContinueNode.hidden = !canContinue;
     menuStartNode.hidden = canContinue;
-    menuIntroNode.hidden = canContinue;
+    menuIntroNode.hidden = canContinue && !openingMenu;
     menuRestartNode.hidden = !canContinue;
     if (menuPage === 'home' && menuOpen && !menuNode.hidden && !endingOpen && !paused && !progressDialog.open
       && (primaryBecameAvailable || !menuNode.contains(active))) {
       const primary = canContinue ? menuContinueNode : menuStartNode;
       primary.focus({ preventScroll: true });
     }
-    const startLabel = needsRestartConfirmation ? '重开战役…' : '开始战役';
+    const startLabel = needsRestartConfirmation ? '重开旅程…' : '开始旅程';
     menuStartLabel.textContent = startLabel;
     menuRestartNode.textContent = startLabel;
     if (needsRestartConfirmation) menuRestartNode.setAttribute('aria-haspopup', 'dialog');
@@ -957,8 +953,8 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
     menuDailyStatusNode.textContent = clearedToday
       ? `今日已完成 · 连续 ${streak} 天 · 最长 ${save.daily.bestStreak} 天`
       : streak > 0
-        ? `今天还没做 · 连续 ${streak} 天仍在延续`
-        : '每天一题，全部人同一张图纸';
+        ? `已连续完成 ${streak} 天，今天的图纸还在等你。`
+        : '每天一张新图纸，所有人解同一道题。';
     menuDailyNode.textContent = state?.levelId === `d${today.replace(/-/g, '')}` && !state.complete
       ? '返回今日一题'
       : attemptFor(save, 'd' + today.replace(/-/g, '')) ? '继续今日一题'
@@ -1109,6 +1105,7 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
   }
   function showMenuPage(page: MenuPage): void {
     menuPage = page;
+    shell.toggleAttribute('data-opening', openingMenu);
     menuCard.dataset.page = page;
     menuHomeNode.hidden = page !== 'home';
     menuBackNode.hidden = page === 'home';
@@ -1126,7 +1123,7 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
   }
 
   function setMenu(open: boolean, page: MenuPage = 'home', destination?: HTMLElement): void {
-    if (open) { toolsNode.hidePopover(); fullNoteNode.hidePopover(); }
+    if (open) { endPaint(); toolsNode.hidePopover(); fullNoteNode.hidePopover(); }
     const wasOpen = menuOpen;
     menuOpen = open;
     if (open) {
@@ -1141,6 +1138,8 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
       destination?.scrollIntoView({ block: 'nearest' });
     } else {
       openingMenu = false;
+      menuIntroNode.textContent = menuIntroText;
+      shell.removeAttribute('data-opening');
       closeDialog(menuNode, wasOpen);
     }
     renderCoach();
@@ -1217,7 +1216,7 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
     if (changedLevel) { playTransition(s.levelId); audio.cue('level'); }
     const arrived = s.residents.filter((r) => r.arrived).length;
     if (!changedLevel && prevLevel !== '' && arrived > prevArrived) audio.cue('arrive');
-    if (prevConflict === 0 && s.conflictReasons.length > 0) audio.cue('conflict');
+    if (prevConflict === 0 && s.conflicts.length > 0) audio.cue('conflict');
     // The logical clear is committed before the walking animation settles;
     // record it now, but hold the ending curtain until the scene is calm.
     if (s.complete && !prevComplete && !persistencePaused && !menuOpen) {
@@ -1235,7 +1234,7 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
       }
     }
     prevComplete = s.complete;
-    prevConflict = s.conflictReasons.length;
+    prevConflict = s.conflicts.length;
     prevArrived = arrived;
     prevLevel = s.levelId;
     // The menu is a choice point: while it is open, the engine's fresh L01
@@ -1277,9 +1276,7 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
     const names = data.moving.map((id) => id.toUpperCase()).join('、');
     animTextNode.textContent = data.phase === 'walking'
       ? names ? `居民 ${names} 正在前往终点` : state?.complete ? '居民抵达终点！' : '居民正在前往终点'
-      : data.voxels > 0
-        ? `世界重构中 · ${data.voxels} 个方块正在成形 / 消解`
-        : '世界重构完成 · 场景正在收束';
+      : data.voxels > 0 ? `正在改写 ${data.voxels} 个方块` : '改写完成';
   }
 
   function viewDims(view: ViewKind): [number, number] {
@@ -1302,16 +1299,20 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
     if (singleSheet()) {
       const [cols, rows] = viewDims(mobileView);
       const W = Math.max(120, viewsHost.clientWidth - 4);
-      const chrome = preludeNode.offsetHeight + mobileViewsNode.offsetHeight
-        + dockNode.offsetHeight + 48;
-      const H = mobileFocus() ? Math.max(120, window.innerHeight - worldShare(rows) - chrome)
-        : Math.max(120, scrollNode.clientHeight - preludeNode.offsetHeight - mobileViewsNode.offsetHeight
-          - (state?.complete ? 58 : 12));
+      const headings = preludeNode.offsetHeight + (verticalTabs() ? 0 : mobileViewsNode.offsetHeight);
+      const solved = state?.complete && !animating;
+      // Once solved, cells are read-only. Keep every row as a preview,
+      // leaving space for both the finish and its actions on short screens.
+      const reserved = solved ? (innerHeight < 610 ? 86 : innerHeight < 720 ? 110 : 150) : 0;
+      const world = solved ? Math.max(180, Math.round(innerHeight * .35)) : worldShare(rows);
+      const H = mobileFocus()
+        ? Math.max(90, innerHeight - world - headings - dockNode.offsetHeight - 36 - reserved)
+        : Math.max(78, scrollNode.clientHeight - headings - (solved ? 87 : 12));
       // Include the panel, grid borders and the coordinate column. WebKit
       // can clip a max-content panel at the last column before the overflow pass.
       const fixedW = 2 * (6 + 1 + 4 + 1) + 15 + cols * 2;
       const fixedH = 20 + 2 * 4 + 13 + (rows + 1) * 2 + 10;
-      const cell = Math.max(mobileFocus() ? phoneCellMin() : CELL_MIN, Math.min(MOBILE_CELL_MAX,
+      const cell = Math.max(solved ? 12 : mobileFocus() ? phoneCellMin() : CELL_MIN, Math.min(MOBILE_CELL_MAX,
         Math.floor(Math.min((W - fixedW) / cols, (H - fixedH) / rows))));
       return { layout: 'c', cell };
     }
@@ -1424,7 +1425,7 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
   function renderCoach(): void {
     const s = state;
     if (!s) return;
-    if (s.levelId === '01' && s.complete && !save.coach) {
+    if (!openingMenu && !persistencePaused && s.levelId === '01' && s.complete && !save.coach) {
       // Finishing the first page IS the tutorial: it never comes back.
       save = { ...save, coach: true };
       persist();
@@ -1509,8 +1510,8 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
     const place = (): TipSpot => {
       const w = coachTipNode.offsetWidth;
       const h = coachTipNode.offsetHeight;
-      // The vertical lanes keep the ring's own left edge (a tip that starts
-      // further left would point at nothing) and the side lanes keep its row.
+      // Keep the callout over its target rather than against the edge of a
+      // narrow phone. Clamp only when the centred position would overflow.
       // Clamping is what makes a spot legal, so it happens BEFORE the bounds
       // test below — an unclamped spot next to the shell's edge used to be
       // rejected outright, which pushed the tip onto the dock.
@@ -1518,18 +1519,19 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
       const clampX = (x: number): number => Math.max(minX, Math.min(x, shellRect.width - w - edge));
       const clampY = (y: number): number => Math.max(edge, Math.min(y, shellRect.height - h - edge));
       const mid = top + height / 2 - h / 2;
+      const centred = clampX(left + (width - w) / 2);
       // Step two points at Commit. Its callout must clear the entire
       // draft bar, including the counter on the left.
       const above = step === 1 && !draftToolsNode.hidden
         ? dockNode.getBoundingClientRect().top - shellRect.top : top;
       const spots: TipSpot[] = [
-        { side: 'below', x: clampX(left), y: top + height + gap, w, h, cost: 0 },
-        { side: 'above', x: clampX(left), y: above - gap - h, w, h, cost: 0 },
+        { side: 'below', x: centred, y: top + height + gap, w, h, cost: 0 },
+        { side: 'above', x: centred, y: above - gap - h, w, h, cost: 0 },
         { side: 'right', x: left + width + gap, y: clampY(mid), w, h, cost: 0 },
         { side: 'left', x: left - gap - w, y: clampY(mid), w, h, cost: 0 },
       ];
       if (step === 0 && viewsHost.classList.contains('tutorial')) {
-        spots.unshift({ side: 'above', x: clampX(left + (width - w) / 2),
+        spots.unshift({ side: 'above', x: centred,
           y: viewsHost.getBoundingClientRect().top - shellRect.top - gap - h, w, h, cost: 0 });
       }
       for (const spot of spots) {
@@ -1589,49 +1591,6 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
   }
 
   /**
-   * Three density tiers for the closing plate. Its height comes from flex
-   * leftover space rather than its content, so switching tiers cannot start a
-   * ResizeObserver feedback loop. The lyrical ending stays in the 3D overlay;
-   * the rail carries facts and navigation, never a duplicate of that line.
-   */
-  function updateClearMode(): void {
-    const solved = !!state && state.complete && !animating;
-    if (!solved) { noteNode.dataset.mode = 'rule'; return; }
-    const h = noteNode.clientHeight;
-    noteNode.dataset.mode = h >= 150 ? 'full' : h >= 62 ? 'compact' : 'mini';
-  }
-
-  /** Does the closing card fit the PLATE? The card is a flex child, so it can
-   *  shrink below its content (`min-height: 0`) and a stale tier then pushes
-   *  the head and the "next level" line past the plate, where the rail-note's
-   *  overflow:hidden clips them. Measuring the card against ITSELF can never
-   *  see that; the painted geometry of the first and last visible child can,
-   *  and the outer-height check keeps the tier honest before it paints. */
-  function clearFits(): boolean {
-    const note = noteNode.getBoundingClientRect();
-    const kids = Array.from(clearCardNode.children)
-      .map((kid) => kid.getBoundingClientRect())
-      .filter((rect) => rect.height > 0);
-    if (kids.length) {
-      if (kids[0].top < note.top - 0.5) return false;
-      if (kids[kids.length - 1].bottom > note.bottom + 0.5) return false;
-    }
-    const cs = getComputedStyle(clearCardNode);
-    const outer = clearCardNode.scrollHeight
-      + parseFloat(cs.marginTop || '0') + parseFloat(cs.marginBottom || '0');
-    return outer <= noteNode.clientHeight + 1;
-  }
-  function fitClearCard(): void {
-    if (!state?.complete || animating) return;
-    updateClearMode();
-    delete clearCardNode.dataset.fit;
-    if (noteNode.dataset.mode === 'mini' || clearFits()) return;
-    noteNode.dataset.mode = 'compact';
-    clearCardNode.dataset.fit = 'slim';
-    if (!clearFits()) noteNode.dataset.mode = 'mini';
-  }
-
-  /**
    * STRUCTURE vs STATE. A 7x7 level has ~140 pixel buttons with three listeners
    * each. Rebuilding all of them on every state message (every click, every
    * animation boundary, every resize frame) both wastes work and throws away
@@ -1668,13 +1627,7 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
   function updatePixelStates(): void {
     const s = state!;
     const ineffective = new Set(s.ineffective);
-    const conflicts = new Set<string>();
-    for (const voxel of s.conflicts) {
-      const [x, y, z] = voxel.split(',');
-      conflicts.add(`F:${x},${y}`);
-      conflicts.add(`T:${x},${z}`);
-      conflicts.add(`S:${z},${y}`);
-    }
+    const conflicts = new Set(conflictTargets(s).map(t => t.view + ':' + t.cell));
     const cells: Record<ViewKind, Set<string>> = {
       F: new Set(s.views.F.cells), T: new Set(s.views.T.cells), S: new Set(s.views.S.cells),
     };
@@ -1753,9 +1706,7 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
       if (parts.length === 3 && parts.every((n) => Number.isInteger(n))) {
         const [x, y, z] = parts;
         // V(x,y,z) = F(x,y) ∧ T(x,z) ∧ S(z,y): the block's three authors.
-        wanted.add(`F:${x},${y}`);
-        wanted.add(`T:${x},${z}`);
-        wanted.add(`S:${z},${y}`);
+        for (const { view, cell } of projections([x, y, z])) wanted.add(view + ':' + cell);
         // Fixed platforms exist independently of the drawings. A projection
         // can be locked off and the platform will still be there.
         const kind = state?.fixedVoxels.includes(voxel) ? '固定平台'
@@ -1907,7 +1858,7 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
       ? { ...state.checkpoint, hints: hintsUsed } : undefined;
     if (!resume && !save.resume) return;
     // A palette sync or camera message can repeat an identical snapshot.
-    if (JSON.stringify(resume) === JSON.stringify(save.resume)) return;
+    if (sameCheckpoint(resume, save.resume)) return;
     save = { ...save, resume };
     saveLocally();
   }
@@ -1941,9 +1892,22 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
   }
 
   function pressReset(): void {
-    audio.cue('reset');
-    resetAttempt();
-    send({ kind: 'reset' });
+    if (!state || animating || paused) return;
+    const reset = () => {
+      audio.cue('reset');
+      resetAttempt();
+      send({ kind: 'reset' });
+    };
+    if (!state.complete && (state.writes || state.canUndoDraft || state.hasChanges)) {
+      // The popover closes before a modal can take focus. Restore keyboard
+      // users to the originating cell or to the permanent tools button.
+      const active = document.activeElement;
+      const origin = active instanceof HTMLButtonElement && !toolsNode.contains(active) ? active : moreNode;
+      toolsNode.hidePopover();
+      confirmProgressChange(origin, '重置本关', '将清除本次尝试的草稿、改写和撤销记录。已获得的成绩会保留。', reset);
+      return;
+    }
+    reset();
   }
 
   function applyHint(data: HintMessage): void {
@@ -2091,25 +2055,35 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
               setReadout(hoverText(view, col, row));
             });
             pixel.addEventListener('blur', () => {
+              delete pixel.dataset.located;
               send({ kind: 'hoverEnd' });
               setReadout(READOUT_DEFAULT);
             });
             pixel.addEventListener('pointerdown', (event) => {
-              if (event.button !== 0 || animating) return;
-              event.preventDefault();
-              if (event.pointerType === 'mouse') {
-                paintValue = !pixel.classList.contains('on');
-                lastPaintKey = `${view}:${key}`;
-                audio.cue('toggle');
-                send({ kind: 'paint', view, a: col, b: row, on: paintValue });
-              } else {
-                audio.cue('toggle');
-                send({ kind: 'toggle', view, a: col, b: row });
+              if (event.button !== 0 || animating || pixel.disabled) return;
+              if (event.pointerType !== 'mouse') {
+                // A phone swipe can begin on an editable cell. It is a stroke
+                // only if the same finger lifts on that cell without dragging.
+                tap = event.isPrimary ? { id: event.pointerId, x: event.clientX, y: event.clientY, pixel } : undefined;
+                return;
               }
+              event.preventDefault();
+              paintValue = !pixel.classList.contains('on');
+              lastPaintKey = `${view}:${key}`;
+              audio.cue('toggle');
+              send({ kind: 'paint', view, a: col, b: row, on: paintValue });
+            });
+            pixel.addEventListener('pointerup', (event) => {
+              if (!tap || event.pointerId !== tap.id || tap.pixel !== pixel) return;
+              const hit = Math.hypot(event.clientX - tap.x, event.clientY - tap.y) <= 12
+                && pixel.contains(document.elementFromPoint(event.clientX, event.clientY));
+              tap = undefined;
+              if (!hit || animating || pixel.disabled || menuOpen || detailOpen) return;
+              audio.cue('toggle');
+              send({ kind: 'toggle', view, a: col, b: row });
             });
             pixel.addEventListener('click', (event) => {
-              // Mouse/touch clicks were already painted by pointerdown. A
-              // keyboard or assistive-technology click has detail === 0.
+              // Only keyboard and assistive-technology activation is left.
               if (event.detail !== 0 || animating) return;
               audio.cue('toggle');
               send({ kind: 'toggle', view, a: col, b: row });
@@ -2132,6 +2106,7 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
   }
 
   const onPaintMove = (event: PointerEvent): void => {
+    if (tap?.id === event.pointerId && Math.hypot(event.clientX - tap.x, event.clientY - tap.y) > 12) tap = undefined;
     if (state?.complete || animating || paintValue === undefined || event.pointerType !== 'mouse') return;
     const target = document.elementFromPoint(event.clientX, event.clientY);
     const pixel = target instanceof Element ? target.closest<HTMLButtonElement>('.pixel[data-editable="true"]') : null;
@@ -2144,7 +2119,11 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
     lastPaintKey = key;
     send({ kind: 'paint', view, a, b, on: paintValue });
   };
-  const endPaint = (): void => { paintValue = undefined; lastPaintKey = ''; };
+  const endPaint = (): void => { tap = undefined; paintValue = undefined; lastPaintKey = ''; };
+  const cancelMultitouch = (event: PointerEvent) => {
+    if (tap && event.pointerId !== tap.id) tap = undefined;
+  };
+  window.addEventListener('pointerdown', cancelMultitouch, true);
   window.addEventListener('pointermove', onPaintMove);
   window.addEventListener('pointerup', endPaint);
   window.addEventListener('pointercancel', endPaint);
@@ -2153,6 +2132,7 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
   function applyMobileFocus(): void {
     const focused = singleSheet();
     shell.dataset.mobileFocus = String(focused);
+    mobileViewsNode.setAttribute('aria-orientation', verticalTabs() ? 'vertical' : 'horizontal');
     sheetMode.hidden = !canZoomSheets();
     sheetMode.textContent = focused ? '三图对照' : '放大编辑';
     for (const [view, panel] of Object.entries(panelsCache)) {
@@ -2190,18 +2170,12 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
   let lastWorldH = '';
   /** Whether the last live render saw a settled clear; `undefined` until then. */
   let lastSettled: boolean | undefined;
-  /** Room a phone hands the closing plate once a level is solved. */
-  const PLATE_ROOM = 150;
-  /**
-   * The reward moment used to exist only on desktop: the strip took every pixel
-   * the sheet and the dock left, so the plate's note area was zero tall and a
-   * phone player saw nothing but the dock's 下一关. The strip now gives up what
-   * the plate needs — but never below WORLD_MIN, so a short phone keeps the
-   * plate's one-line tier instead of pushing the editor below the fold.
-   */
+  /** The score and one optional action use about 70px at their most
+   * compact. Longer closing lines use space left over by short sheets. */
   function mobilePlateRoom(base: number): number {
-    if (!state || !state.complete || animating) return 0;
-    return Math.max(0, Math.min(PLATE_ROOM, window.innerHeight - base - worldMin(viewDims(mobileView)[1])));
+    if (!state?.complete || animating) return 0;
+    const target = innerHeight >= 780 ? 182 : 150;
+    return Math.max(0, Math.min(target, innerHeight - base - 180));
   }
   function fitMobileSplit(): void {
     if (!mobileFocus()) {
@@ -2253,7 +2227,9 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
     btn.addEventListener('keydown', event => {
       if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
       const n = sheetTabs.length;
-      const to = event.key === 'ArrowRight' ? (index + 1) % n : event.key === 'ArrowLeft' ? (index + n - 1) % n
+      const next = event.key === 'ArrowRight' || (verticalTabs() && event.key === 'ArrowDown');
+      const previous = event.key === 'ArrowLeft' || (verticalTabs() && event.key === 'ArrowUp');
+      const to = next ? (index + 1) % n : previous ? (index + n - 1) % n
         : event.key === 'Home' ? 0 : event.key === 'End' ? n - 1 : -1;
       if (to < 0) return;
       event.preventDefault();
@@ -2263,6 +2239,7 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
     btn.addEventListener('click', () => {
       const view = btn.dataset.view as ViewKind | undefined;
       if (!view || view === mobileView) return;
+      visited = -1;
       mobileView = view;
       renderViews();
       renderCoach();
@@ -2285,9 +2262,14 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
     if (!state) return;
     // Measure BEFORE clearing: an overflow scrollbar disappearing would change
     // clientWidth by a pixel or two and make --cell oscillate between renders.
+    // A long generated title must not move the sheet and buttons down
+    // an extra row on short landscapes or larger text sizes.
+    if (!isCampaignLevelId(state.levelId)) {
+      const name = levelLabel(state.levelId, preludeNode.clientWidth < 348);
+      if (titleNode.textContent !== name) titleNode.textContent = name;
+    }
     // The breakpoint changes both header and dock measurements.
     applyMobileFocus();
-    updateClearMode();
     const { layout, cell } = chooseLayout();
     if (toolsNode.matches(':popover-open')) positionTools();
     fitNote();
@@ -2343,10 +2325,8 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
     if (pickedVoxel) applyPick(pickedVoxel, pickPinned);
     setReadout(READOUT_DEFAULT);
     fitMobileSplit();
-    // A different layout changes the plate's leftover height. Recompute both
-    // tiers in the same frame so the full card never flashes as compact.
-    updateClearMode();
-    fitClearCard();
+    syncLocate();
+    fitNote();
   }
 
   let levelRenderKey = '';
@@ -2373,7 +2353,6 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
     // big drawing happened to eat the rail, and no rule is guessed from a
     // numeric threshold.
     const { facts, points } = ruleFacts(state);
-    const extra = points.length - 1;
     const board = boardWidth() > 5 ? 'wide' : 'small';
     if (shell.dataset.board !== board) {
       shell.dataset.board = board;
@@ -2382,7 +2361,7 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
     }
     goalNode.textContent = `让 ${state.residents.length} 位居民抵达终点`;
     detailGoalNode.textContent = goalNode.textContent;
-    detailBadgeNode.textContent = `${levelLabel(state.levelId)} · ${extra > 0 ? `新增 ${extra} 条规则` : '基础规则'}`;
+    detailBadgeNode.textContent = levelLabel(state.levelId);
     detailFactsNode.textContent = facts;
     const pointItems = (text: string) => {
       const li = document.createElement('li');
@@ -2403,7 +2382,7 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
       return row;
     });
     phaseDetailRowsNode.replaceChildren(...phaseRows);
-    toggleNode.title = detailBadgeNode.textContent;
+    toggleNode.title = detailBadgeNode.textContent + ' · 查看规则和演示';
     toggleNode.dataset.level = state.levelId;
     if (state.levelId !== shownLevel) { shownLevel = state.levelId; setDetail(false); }
   }
@@ -2421,8 +2400,7 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
     // After a legal rewrite that still leaves someone short, explain exactly
     // which bridge is missing instead of the uninformative "世界已重构".
     const stuck = !blocked && !state.hasChanges && !hint?.cells.length && !state.complete && state.writes > 0 && state.stuck.length > 0;
-    // The conflict card already prints every reason with a ⚠ prefix; repeating
-    // the same sentence as a plain status line looked like a duplicated bug.
+    // The drawing note already explains any blocked rewrite.
     const levelAnnouncement = state.message === (isCampaignLevelId(state.levelId)
       ? `第 ${state.levelId} 关 · ${state.levelTitle}`
       : state.levelTitle);
@@ -2430,7 +2408,7 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
     writesNode.textContent = String(state.writes);
     bestNode.textContent = `/ 最优 ${state.minWrites}`;
     el<HTMLElement>('#world-mobile-status').textContent =
-      `改写 ${state.writes} / ${state.minWrites} · 抵达 ${settledArrivals.size} / ${state.residents.length}`;
+      `改写 ${state.writes} 次 · 最优 ${state.minWrites} · 抵达 ${settledArrivals.size}/${state.residents.length}`;
     writesNode.classList.toggle('over-par', state.writes > state.minWrites);
     // Keep the raw joined line in #stuck: the playthrough reads its textContent
     // as the R07 assertion and screen readers announce it via the feedback card.
@@ -2441,21 +2419,45 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
     stuckNode.textContent = stuck ? `⋯ ${state.stuck.join('；')}` : '';
     renderStuckCard(stuck ? state.stuck : []);
 
-    // Reasons already name the offending coordinates; the 3D scene highlights them.
-    conflictNode.textContent = blocked ? `⚠ ${state.conflictReasons.join('；')}` : '';
-    conflictNode.classList.toggle('active', blocked);
-
-    const parts: string[] = [];
-    if (state.previewAdded.length) parts.push(`新增 ${state.previewAdded.length} 个方块`);
-    if (state.previewRemoved.length) parts.push(`移除 ${state.previewRemoved.length} 个方块`);
-    if (state.hasChanges && state.ineffective.length) {
-      const labels = state.ineffective
-        .map((k) => { const [v, at] = k.split(':'); return `${v}(${at})`; })
-        .join('、');
-      parts.push(`${labels} 已开启，但其他视图尚未满足条件`);
-    }
+    const unchanged = blocked && !state.conflicts.length && state.hasChanges
+      && !state.previewAdded.length && !state.previewRemoved.length;
+    const invalid = conflictTargets(state);
+    const companions = unchanged ? companionViews(state) : [];
     const hintLine = hintSentence();
-    hintNode.textContent = hintLine || (state.conflicts.length ? '检查标有 ! 的格子，调整后再改写' : parts.join(' · '));
+    const pending = remainingHintCells();
+    const pendingSheets = [...new Set(pending.map(c => c.view))];
+    // An incomplete intersection is normal while drawing. Only a real
+    // collision earns red ink. Keep the engine's detail in the full note.
+    conflictNode.textContent = state.conflicts.length ? conflictHeadline(state)
+      : unchanged ? '方块还没有变化' : blocked ? state.conflictReasons.join('、') : '';
+    conflictNode.title = state.conflictReasons.join('、');
+    conflictNode.classList.toggle('active', blocked && !unchanged);
+    const names = (views: ViewKind[]) => views.map(v => VIEW_META[v].name).join('、');
+    const parts: string[] = [];
+    if (state.conflicts.length) {
+      const affected = [...new Set(invalid.map(t => t.view))];
+      if (affected.length) parts.push('检查' + names(affected) + '的红框格');
+    } else if (unchanged) {
+      parts.push(companions.length ? '对照' + names(companions) + '，让三图相交' : '试试调整其他格子，让三图相交');
+    } else {
+      if (state.previewAdded.length) parts.push(`新增 ${state.previewAdded.length} 个方块`);
+      if (state.previewRemoved.length) parts.push(`移除 ${state.previewRemoved.length} 个方块`);
+      if (state.hasChanges && state.ineffective.length) {
+        const labels = state.ineffective.map(k => k[0] + '(' + k.slice(2) + ')').join('、');
+        parts.push(labels + ' 还未与另外两张图相交');
+      }
+    }
+    hintNode.textContent = hintLine || parts.join(' · ');
+    const previous = inspection[visited];
+    if (previous?.cell) pixelNodes.get(previous.view + ':' + previous.cell)?.removeAttribute('data-located');
+    visited = -1;
+    inspection = state.complete || animating ? []
+      : hintTier >= 2 && pending.length ? pending.map(c => ({ view: c.view, cell: `${c.a},${c.b}` }))
+      : invalid.length ? invalid
+      : stuck ? routeTargets(state, state.routeGaps)
+      : (pendingSheets.length ? pendingSheets : companions).map(view => ({ view }));
+    syncLocate();
+    feedbackNode.toggleAttribute('data-incomplete', unchanged);
     // A conflict warning always wins. Otherwise the animation card already
     // narrates the rewrite, so a second "世界已重构" status card is noise.
     feedbackNode.hidden = blocked ? false
@@ -2469,7 +2471,7 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
     // stays mounted and changes exactly when a player needs to hear a reason.
     const announcement = blocked
       ? `冲突：${state.conflictReasons.join('；')}`
-      : stuck ? `卡关：${state.stuck.join('；')}` : '';
+      : stuck ? `下一站：${state.stuck.join('；')}` : '';
     if (a11yDiagnosisNode.textContent !== announcement) a11yDiagnosisNode.textContent = announcement;
 
     // Hold the closing beat until the walking animation settles. Showing the
@@ -2485,10 +2487,12 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
     draftToolsNode.hidden = !state.hasChanges || state.complete;
     draftCountNode.textContent = `草稿 ${state.draftEditCount} 格`;
     undoNode.disabled = animating || (!state.canUndoDraft && !state.hasChanges && !state.canUndo);
-    undoNode.title = state.canUndoDraft ? '撤销最后一笔草稿' : state.hasChanges ? '还原当前草稿' : '撤销上一次世界改写';
+    undoNode.title = state.canUndoDraft
+      ? (state.hasChanges ? '撤销最后一笔草稿' : '恢复上一版草稿')
+      : state.hasChanges ? '还原当前草稿' : '撤销上一次世界改写';
     if (undoNode.disabled) undoNode.title = animating ? '改写完成后可撤销' : '还没有可撤销的操作';
     undoNode.setAttribute('aria-label', undoNode.disabled ? '撤销' : undoNode.title);
-    draftClearNode.hidden = !state.hasChanges && !state.canUndoDraft;
+    draftClearNode.hidden = !state.hasChanges;
     draftClearNode.disabled = animating;
     // A disabled primary button says nothing about WHY it is disabled. The
     // visible name stays "改写世界" (it is what the guide and the shortcuts call
@@ -2501,7 +2505,7 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
     if (blocked) commitNode.setAttribute('aria-describedby', 'conflict');
     else commitNode.removeAttribute('aria-describedby');
     commitNode.classList.toggle('primary', !state.complete);
-    commitNode.classList.toggle('blocked', blocked);
+    commitNode.classList.toggle('blocked', blocked && !unchanged);
     // A hint is only meaningful while there is still something to solve, and
     // asking mid-animation would answer for a world that is about to change.
     // A request in flight is not a second press: the answer is one message.
@@ -2566,11 +2570,11 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
       // a mend was spent, and how many days of this week are still open.
       const dateKey = dateKeyFromLevelId(levelId);
       const week = weekProgress(save, dateKey);
-      const parts = [dateKey === today ? '今日一题已完成' : `${pageName} 已完成`];
+      const parts = dateKey === today ? [] : [`${pageName} 已完成`];
       if (dateKey === today) {
         if (mendedToday(save, dateKey)) parts.push('补签卡补上了昨天');
         parts.push(`连续 ${visibleStreak(save, dateKey)} 天`);
-        parts.push(week.full ? '本周七题全部完成' : `本周还差 ${week.missing} 天`);
+        parts.push(week.full ? '本周七题全部完成' : week.goalMet ? '周目标已达成' : `周目标 ${week.covered}/${week.goal}`);
       }
       nextText = parts.join(' · ');
     } else if (isPracticeLevelId(levelId)) {
@@ -2581,9 +2585,7 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
     }
     const par = state.writes <= state.minWrites;
     const hintNote = hintsUsed === 0 ? '未用提示' : `用了 ${hintsUsed} 次提示`;
-    const parText = par
-      ? `✓ 最优解${hintsUsed === 0 ? ' · 无提示' : ''}`
-      : `距最优 +${state.writes - state.minWrites}`;
+    const parText = par ? '最优解' : `比最优多 ${state.writes - state.minWrites} 次`;
     clearNextNode.textContent = nextText;
     // The moment after a clear is the only time a player is looking for "what
     // next", so ONE secondary action lives here and it is the most valuable
@@ -2592,29 +2594,20 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
     // is still a mark to earn. Nothing is offered when there is nothing to gain.
     const dailyPending = !dailyCleared(save, today);
     const gain = state.writes - state.minWrites;
-    const streakNow = visibleStreak(save, today);
-    const dailyText = streakNow > 0
-      ? `今日一题还没做 · 连续 ${streakNow} 天仍在延续`
-      : '今日一题还没做 · 每天一张新图纸';
     const nextTrioTier = trio.next ? parseGeneratedLevelId(trio.next) : undefined;
-    if (isCampaignLevelId(levelId) && dailyPending) {
-      clearHookNode.dataset.kind = 'daily';
-      clearHookNode.textContent = dailyText;
-      clearHookNode.title = '打开今天的每日一题';
-    } else if (isPracticeLevelId(levelId) && trio.next) {
+    if (isPracticeLevelId(levelId) && trio.next) {
+      const difficulty = nextTrioTier?.kind === 'practice' ? TIERS[nextTrioTier.tier].label : '';
       clearHookNode.dataset.kind = 'trio';
-      clearHookNode.textContent = `今日三题 · 下一题 ${nextTrioTier?.kind === 'practice' ? TIERS[nextTrioTier.tier].label : ''}`;
-      clearHookNode.title = '打开今日三题的下一页';
-    } else if (isPracticeLevelId(levelId) && dailyPending) {
+      clearHookNode.textContent = '下一题';
+      clearHookNode.title = `今日三题 · 下一题 ${difficulty}`;
+    } else if (!isDailyLevelId(levelId) && dailyPending) {
       clearHookNode.dataset.kind = 'daily';
-      clearHookNode.textContent = dailyText;
+      clearHookNode.textContent = '今日一题';
       clearHookNode.title = '打开今天的每日一题';
     } else if (!isDailyLevelId(levelId) && (gain > 0 || hintsUsed > 0)) {
       clearHookNode.dataset.kind = 'retry';
-      clearHookNode.textContent = gain > 0
-        ? `重画这一关 · 省 ${gain} 步就是最优解`
-        : '重画这一关 · 不用提示就是无提示最优';
-      clearHookNode.title = '重新开始这一关';
+      clearHookNode.textContent = '重画本关';
+      clearHookNode.title = gain > 0 ? `争取少改写 ${gain} 次` : '尝试不用提示再通关一次';
     } else {
       delete clearHookNode.dataset.kind;
       clearHookNode.textContent = '';
@@ -2632,32 +2625,10 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
         clearShareNode.textContent = '复制成绩';
       }
     }
-    clearMiniNode.textContent = `${par ? '✓ 最优解' : `距最优 +${state.writes - state.minWrites}`} · ${state.writes} 次改写 · ${hintNote}`;
+    clearMiniNode.textContent = `改写 ${state.writes} 次 · ${hintNote}`;
     clearParNode.textContent = parText;
     clearParNode.dataset.par = par ? 'best' : 'over';
-    if (settledComplete) {
-      // The compact tier has no room for the ledger, so its score line IS the
-      // record. Keep each label short enough for the narrowest column.
-      const cell = (label: string, value: string, tone?: string): HTMLElement => {
-        const node = document.createElement('div');
-        node.className = 'clear-metric-cell';
-        if (tone) node.dataset.tone = tone;
-        const k = document.createElement('span');
-        k.textContent = label;
-        const v = document.createElement('strong');
-        v.textContent = value;
-        node.append(k, v);
-        return node;
-      };
-      clearSummaryNode.replaceChildren(
-        cell('改写', `${state.writes} / ${state.minWrites}`, par ? 'best' : 'over'),
-        cell('抵达', `${done}/${state.residents.length}`),
-        cell('提示', hintsUsed === 0 ? '未用' : `${hintsUsed} 次`),
-        cell('方块', String(state.voxels.length)),
-      );
-    } else {
-      clearSummaryNode.textContent = '';
-    }
+    noteNode.dataset.mode = settledComplete ? 'result' : 'rule';
     // A phone only shows the closing plate if the split hands it room, and the
     // split is measured from the sheet: re-run it when a level becomes solved,
     // and again when the next level takes that room back. `undefined` means the
@@ -2666,7 +2637,6 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
       lastSettled = settledComplete;
       fitMobileSplit();
     }
-    updateClearMode();
 
     renderGuide();
     fitNote();
@@ -2682,7 +2652,7 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
     syncDailyChip();
     const liveKey = JSON.stringify([
       state.levelId, state.writes, state.complete, state.hasChanges, state.canUndo, state.canUndoDraft,
-      state.conflictReasons, state.stuck, state.previewAdded, state.previewRemoved,
+      state.conflictReasons, state.stuck, state.routeGaps, state.previewAdded, state.previewRemoved,
       state.ineffective, state.ineffectiveLocked, state.residents, state.views,
       state.voxels.length, state.message, state.messageSeq, animating,
     ]);
@@ -2719,6 +2689,53 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
     audio.cue('undo');
     send({ kind: 'undo' });
   });
+  // Navigation only. Jump to a sheet, a conflict or a coordinate already
+  // visible in a diagnosis or hint. This action never paints a cell.
+  let inspection: DrawingTarget[] = [];
+  let visited = -1;
+  function inspectionIndex(): number {
+    if (!inspection.length || (mobileFocus() && worldExpanded)) return -1;
+    if (visited >= 0 && inspection[visited]) return (visited + 1) % inspection.length;
+    if (singleSheet()) {
+      const other = inspection.findIndex(t => t.view !== mobileView);
+      if (other >= 0) return other;
+    }
+    return inspection[0].cell ? 0 : -1;
+  }
+
+  function syncLocate(): void {
+    const target = inspection[inspectionIndex()];
+    locateNode.hidden = !target;
+    if (!target) return;
+    const sheet = VIEW_META[target.view].name;
+    const label = target.cell ? (visited >= 0 && inspection.length > 1 ? '下一格' : '定位') : '查看';
+    locateNode.textContent = target.cell ? label : '看' + sheet;
+    locateNode.setAttribute('aria-label', target.cell
+      ? `${label}，${sheet} ${target.view}(${target.cell})` : '查看' + sheet);
+    locateNode.title = target.cell ? `查看${sheet} ${target.view}(${target.cell})` : '查看' + sheet;
+  }
+
+  locateNode.addEventListener('click', () => {
+    const index = inspectionIndex();
+    const target = inspection[index];
+    if (!target || !state || state.complete || animating || paused) return;
+    audio.cue('menu');
+    visited = index;
+    if (singleSheet() && mobileView !== target.view) {
+      mobileView = target.view;
+      renderViews();
+      renderCoach();
+    }
+    const node = target.cell ? pixelNodes.get(target.view + ':' + target.cell)
+      : sheetTabs.find(btn => btn.dataset.view === target.view);
+    if (!node || node.disabled || !node.getClientRects().length) return;
+    node.focus({ preventScroll: true });
+    node.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (target.cell) node.dataset.located = 'true';
+    syncLocate();
+    fitNote();
+  });
+
   // Keep a stable space for two lines. On compact screens offer the
   // full diagnosis on demand instead of relying on a hidden scrollbar.
   function fitNote(): void {
@@ -2734,7 +2751,7 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
       fullNoteNode.style.width = Math.min(460, rect.width) + 'px';
       fullNoteNode.style.maxHeight = Math.max(80, rect.top - 10) + 'px';
       fullNoteNode.textContent = active === guideNode ? guideNode.textContent
-        : [conflictNode.textContent, hintNode.textContent, ...(stuckNode.textContent ? state?.stuck ?? [] : [])].filter(Boolean).join('\n');
+        : [conflictNode.title, hintNode.textContent, ...(stuckNode.textContent ? state?.stuck ?? [] : [])].filter(Boolean).join('\n');
     } else if (fullNoteNode.matches(':popover-open')) fullNoteNode.hidePopover();
   }
   // Native popovers provide light dismiss and Escape.
@@ -2785,7 +2802,9 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
   });
   draftClearNode.addEventListener('click', () => { audio.cue('reset'); send({ kind: 'draftClear' }); });
   el<HTMLButtonElement>('#reset').addEventListener('click', pressReset);
-  el<HTMLButtonElement>('#cam-reset').addEventListener('click', () => { audio.cue('menu'); send({ kind: 'camera', action: 'reset' }); });
+  const resetCamera = () => { audio.cue('menu'); send({ kind: 'camera', action: 'reset' }); };
+  el<HTMLButtonElement>('#cam-reset').addEventListener('click', resetCamera);
+  compassNode.addEventListener('click', resetCamera);
   hintBtn.addEventListener('click', pressHint);
   // The footer and its button always describe the same destination, even
   // when the last chapter was reached through free selection.
@@ -2867,7 +2886,7 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
   for (const button of [menuStartNode, menuRestartNode, endingReplayNode]) {
     button.addEventListener('click', () => {
       if (campaignRestartNeedsConfirmation()) {
-        confirmProgressChange(button, '重开战役', '战役成绩和战役草稿将清除。每日题、练习进度和设置会保留。', freshStart);
+        confirmProgressChange(button, '重开旅程', '旅程成绩和旅程草稿将清除。每日题、练习进度和设置会保留。', freshStart);
       } else freshStart();
     });
   }
@@ -2877,9 +2896,10 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
     save = { ...save, started: true };
     persist();
     const id = openingMenu ? continueLevel(save, levelIds()) : save.levelId;
-    const resume = openingMenu ? attemptFor(save, id) : undefined;
+    const restore = openingMenu;
+    const resume = restore ? attemptFor(save, id) : undefined;
     setMenu(false);
-    if (resume || id !== state?.levelId) {
+    if (restore || id !== state?.levelId) {
       turnTo(id);
       send({ kind: 'level', id, resume });
     }
@@ -3016,7 +3036,7 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
   }
   menuResetNode.addEventListener('click', () => {
     confirmProgressChange(menuResetNode, '清除全部进度',
-      `将清除此浏览器中的战役成绩、每日题进度和练习记录。此操作无法撤销，设置会保留。`, clearProgress);
+      `将清除此浏览器中的旅程成绩、每日题进度和练习记录。此操作无法撤销，设置会保留。`, clearProgress);
   });
   progressCancel.addEventListener('click', () => progressDialog.close());
   progressConfirm.addEventListener('click', () => {
@@ -3061,6 +3081,7 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
         if (pickPinned) send({ kind: 'pickClear' });
         return;
       }
+      e.preventDefault();
       e.stopPropagation();
       setDetail(false);
       return;
@@ -3147,7 +3168,7 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
     }
     switch (e.key) {
       case 'Enter':
-        if (onButton && (!onPixel || !commitReady)) return;
+        if (onButton && (!onPixel || !s.hasChanges)) return;
         e.preventDefault();
         if (commitReady) commitNode.click();
         break;
@@ -3173,6 +3194,12 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
 
   // Camera: left drag rotates, right/middle drag pans, wheel zooms.
   let activeTouches = 0;
+  // Touch.identifier and PointerEvent.pointerId are independent counters.
+  // Keep the real pointer id for the finger left down after a pinch.
+  const boardFingers = new Set<number>();
+  const forgetFinger = (e: PointerEvent) => { boardFingers.delete(e.pointerId); };
+  window.addEventListener('pointerup', forgetFinger, true);
+  window.addEventListener('pointercancel', forgetFinger, true);
   let pinchDistance = 0;
   /** Releases the in-flight drag; also used by dispose() so window listeners
    *  can never outlive the UI or leave `dragging` stuck at true. */
@@ -3188,6 +3215,13 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
     let lastX = startX, lastY = startY;
     const move = (ev: PointerEvent) => {
       if (ev.pointerId !== pointerId || !dragging || activeTouches >= 2) return;
+      if (tapStart?.id === ev.pointerId && !pan) {
+        const slop = tapStart.touch ? TAP_SLOP_TOUCH_PX : TAP_SLOP_PX;
+        if (Math.hypot(ev.clientX - startX, ev.clientY - startY) <= slop) return;
+        // It is a drag for the rest of this gesture, even after the
+        // pointer crosses back over its starting position.
+        tapStart = null;
+      }
       const dx = ev.clientX - lastX, dy = ev.clientY - lastY;
       lastX = ev.clientX; lastY = ev.clientY;
       send(pan
@@ -3198,6 +3232,7 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
     // a system gesture cancelling the pointer must still end the drag.
     const up = (ev: Event) => {
       if (ev instanceof PointerEvent && ev.pointerId !== pointerId) return;
+      if (ev.type !== 'pointerup') tapStart = null;
       endDrag?.();
     };
     endDrag = () => {
@@ -3224,6 +3259,7 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
   }
   worldArea.addEventListener('pointermove', e => {
     if (dragging || e.buttons !== 0 || activeTouches >= 2 || e.pointerType === 'touch') return;
+    if ((e.target as Element).closest('button')) return;
     pickX = e.clientX;
     pickY = e.clientY;
     if (pickFrame) return;
@@ -3236,10 +3272,13 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
       if (u >= 0 && u <= 1 && v >= 0 && v <= 1) send({ kind: 'pick', u, v });
     });
   });
-  worldArea.addEventListener('pointerleave', () => {
+  const stopHover = () => {
     cancelHover();
     send({ kind: 'pickEnd' });
-  });
+  };
+  worldArea.addEventListener('pointerleave', stopHover);
+  compassNode.addEventListener('pointerenter', stopHover);
+  worldExpandNode.addEventListener('pointerenter', stopHover);
   /**
    * A tap, as opposed to a drag: the pointer went down and came back up in the
    * same place, quickly, with one finger and no pan modifier. A tap PINS the
@@ -3253,7 +3292,15 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
   const TAP_SLOP_TOUCH_PX = 14;
   const TAP_MAX_MS = 600;
   worldArea.addEventListener('pointerdown', (e) => {
-    if ((e.target as HTMLElement).closest('button')) return;
+    if ((e.target as Element).closest('button')) return;
+    if (e.pointerType === 'touch') {
+      boardFingers.add(e.pointerId);
+      if (boardFingers.size > 1) {
+        tapStart = null;
+        endDrag?.();
+        return;
+      }
+    }
     cancelHover();
     const pan = e.button === 1 || e.button === 2 || e.ctrlKey;
     tapStart = {
@@ -3340,7 +3387,8 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
     // Rebuild rotation from its current position so the gesture stays live.
     if (before >= 2 && activeTouches === 1) {
       const t = e.touches[0];
-      if (t) beginDrag(t.identifier, t.clientX, t.clientY, false);
+      const [id] = boardFingers;
+      if (t && id !== undefined && boardFingers.size === 1) beginDrag(id, t.clientX, t.clientY, false);
     }
   }, { passive: true });
   worldArea.addEventListener('touchcancel', resetInteractionState, { passive: true });
@@ -3350,6 +3398,7 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
     cancelHover();
     endDrag?.();
     activeTouches = 0;
+    boardFingers.clear();
     pinchDistance = 0;
     pinchMid = null;
     tapStart = null;
@@ -3409,13 +3458,6 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
       canvas.style.height = `${Math.round(window.innerHeight * scale)}px`;
       watchBuffer();
     }
-    // The rule sheet is a POPOVER, not a full-height panel: it hugs its content
-    // and only scrolls when a short viewport really cannot fit it. Anchor the
-    // ceiling to the sidebar's own height (not the window) so a future stacked
-    // layout cannot let the sheet escape its container.
-    const ceiling = (detailNode.parentElement?.clientHeight ?? window.innerHeight)
-      - 10 - dockNode.getBoundingClientRect().height - 12;
-    detailNode.style.maxHeight = `${Math.max(120, Math.round(ceiling))}px`;
   };
   // The host creates its canvas before this UI mounts in the normal path, but a
   // device recovery can replace it later; without the inline size the buffer
@@ -3465,17 +3507,6 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
     });
   };
   window.addEventListener('resize', onResize);
-  // Refit the closing summary when the remaining space changes.
-  let measureFrame = 0;
-  const noteObserver = new ResizeObserver(() => {
-    if (measureFrame) return;
-    measureFrame = requestAnimationFrame(() => {
-      measureFrame = 0;
-      updateClearMode();
-      fitClearCard();
-    });
-  });
-  noteObserver.observe(noteNode);
   // Dock height can change without a window resize (font load, longer copy).
   const dockObserver = new ResizeObserver(onResize);
   dockObserver.observe(dockNode);
@@ -3512,7 +3543,7 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
       confirmProgressChange(button, '合并备份', description, action, false),
     apply: (merged) => {
       // Commit imports to memory only after a successful local write.
-      if (!writeSave(storage, merged)) {
+      if (!saveFile.write(merged)) {
         localSaved = false;
         renderSaveStatus();
         return false;
@@ -3530,6 +3561,48 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
       return true;
     },
   });
+
+  function syncSharedSave(): void {
+    // Do not discard an unsaved local game if storage is full or disabled.
+    if (disposed || !localSaved) return;
+    const incoming = saveFile.readChange();
+    if (!incoming) return;
+    const previous = save;
+    const follow = openingMenu || persistencePaused;
+    const compatible = follow ? incoming : reconcileBoard(save, incoming);
+    save = compatible ?? incoming;
+    audio.setMuted(save.muted);
+    if (previous.cvd !== save.cvd) {
+      applyCvd(save.cvd);
+      send({ kind: 'palette', cvd: save.cvd });
+    }
+    if (previous.largeText !== save.largeText) {
+      shell.dataset.largeText = save.largeText ? 'true' : 'false';
+      onResize();
+    }
+    if (!compatible || (follow && menuIntroNode.textContent !== menuIntroText)) {
+      menuIntroNode.textContent = incoming.started
+        ? '另一个页面更新了进度，继续时会载入最新图纸。' : '另一个页面已清除进度。';
+    }
+    if (!compatible) {
+      // Same puzzle edited elsewhere, or an explicit reset. Load the
+      // current record on Continue, never echo a stale engine snapshot.
+      openingMenu = true;
+      persistencePaused = true;
+      endingPending = false;
+      if (progressDialog.open) progressDialog.close();
+      if (endingOpen) setEnding(false);
+      setMenu(true);
+    } else {
+      if (menuOpen) refreshMenu();
+      if (previous.coach !== save.coach) renderCoach();
+    }
+  }
+  const onStorage = (e: StorageEvent): void => {
+    if (e.storageArea === storage && (e.key === SAVE_KEY || e.key === null)) syncSharedSave();
+  };
+  window.addEventListener('storage', onStorage);
+  window.addEventListener('pageshow', syncSharedSave);
 
   // Keep an open menu in sync at local midnight, including after a sleeping
   // tab wakes up. The puzzle in progress still belongs to its original date.
@@ -3551,6 +3624,7 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
   };
   syncCalendar();
   const onVisibility = (): void => {
+    if (document.visibilityState === 'visible') syncSharedSave();
     setPaused(document.visibilityState === 'hidden');
     syncCalendar();
   };
@@ -3565,21 +3639,24 @@ export function createUndrawnUi(host: Pick<GameHost, 'uiRoot' | 'port'>): UiCont
       disposeBackups();
       window.clearTimeout(calendarTimer);
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('pageshow', syncSharedSave);
       endDrag?.();
       if (toastTimer) window.clearTimeout(toastTimer);
       if (transitionTimer) window.clearTimeout(transitionTimer);
       motionQuery.removeEventListener('change', syncMotion);
       audio.dispose();
       if (resizeFrame) cancelAnimationFrame(resizeFrame);
-      if (measureFrame) cancelAnimationFrame(measureFrame);
       window.removeEventListener('resize', onResize);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('pointermove', onPaintMove);
       window.removeEventListener('pointerup', finishTap);
+      window.removeEventListener('pointerup', forgetFinger, true);
+      window.removeEventListener('pointercancel', forgetFinger, true);
+      window.removeEventListener('pointerdown', cancelMultitouch, true);
       window.removeEventListener('pointerup', endPaint);
       window.removeEventListener('pointercancel', endPaint);
       window.removeEventListener('blur', resetInteractionState);
-      noteObserver.disconnect();
       dockObserver.disconnect();
       canvasObserver.disconnect();
       bufferObserver?.disconnect();

@@ -343,3 +343,9 @@ shipped unchanged in the Web ZIP. Keep credentials and private URLs out of it.
 
 - ForgeAX 0.5.0 在浏览器的 `pagehide` 上销毁场景。用 WebKit 发送带 `persisted: true` 的页面离开事件，也会走到此路径，并复现 12 月 10 日记录的 `GPUDevice::contextDestroyed()` 崩溃。
 - 后台暂停使用 `visibilitychange`。R34 只模拟文档可见性，真正的刷新续局由独立步骤验证。
+
+### 2026-12-23 — 构建产物带有构建机的绝对目录
+
+- ForgeAX 0.5.0 在两个不同的项目目录下运行 `pnpm exec forgeax project build --base /undrawn/ --json`。两份构建的游戏源码、依赖锁文件和配置一致，各含 103 项资源。引擎脚本中的 `project.root` 与解压后的材质包 `sourceClosure` 含有各自的绝对路径。这也会影响依赖摘要、引用这些文件的脚本名和入口页。
+- 公开试玩只部署 GitHub 托管环境从源码生成的产物。逐文件校验使用该次构建的 `forgeax-dist.json`，另行核对部署提交与线上运行结果。不要直接发布含个人目录的本机构建。
+- 建议浏览器构建使用项目相对路径，并将本机调试路径保留在非分发的诊断信息中。

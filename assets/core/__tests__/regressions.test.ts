@@ -32,6 +32,30 @@ describe('local checkpoints', () => {
     expect(copy.checkpoint()).toEqual(new GameSession('04').checkpoint());
   });
 
+  it('undoes one explicit clear as a single edit, including after a reload', () => {
+    const game = new GameSession('04');
+    game.toggle('F', [3, 2]);
+    game.toggle('T', [3, 3]);
+    expect(game.commit().ok).toBe(true);
+    game.toggle('F', [3, 2]);
+    game.toggle('S', [3, 2]);
+    const before = game.checkpoint();
+    expect(game.clearDraft({ undoable: true })).toBe(true);
+    expect(game.clearDraft({ undoable: true })).toBe(false);
+    expect(game.hasDraftChanges).toBe(false);
+    const copy = GameSession.resume('04', game.checkpoint())!;
+    expect(copy.undoDraft()).toBe(true);
+    expect(copy.checkpoint()).toEqual(before);
+    expect(copy.undoDraft()).toBe(true);
+    expect(copy.draftEditCount).toBe(1);
+    expect(copy.progress.writes).toBe(1);
+    expect(copy.undoDraft()).toBe(true);
+    expect(copy.undo()).toBe(true);
+    expect(copy.progress.writes).toBe(0);
+    // Multi-cell transitions are valid only TO the actual committed mask.
+    expect(GameSession.resume('04', { ...before, drafts: [3, 0] })).toBeUndefined();
+  });
+
   it('rejects a different layout, impossible history, completed run or excess work', () => {
     const initial = new GameSession('01').checkpoint()!;
     expect(GameSession.resume('02', initial)).toBeUndefined();

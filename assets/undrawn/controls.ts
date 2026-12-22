@@ -1,6 +1,8 @@
 /** Original, single-stroke marks for the drawing desk. Only static paths
  * enter the UI template. Button names and dynamic labels remain real text. */
 const shapes = {
+  check: 'M5 12l5 5 9-10',
+  solved: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0Z M8 12l3 3 5-6',
   pen: 'M4 20l2-8 10-10 6 6-10 10-8 2Z M13 5l6 6 M6 12l6 6 M4 20h8',
   undo: 'M9 5l-6 6 6 6 M4 11h10a7 7 0 0 1 7 7v1',
   bulb: 'M9 17c0-4-4-4-4-9a7 7 0 0 1 14 0c0 5-4 5-4 9H9Z M10 21h4 M12 17v-5l-2-2m2 2 2-2',
@@ -157,7 +159,6 @@ export const controlStyles = `
 .undrawn-ui .menu-settings input:checked::before { transform: translateX(18px); }
 .undrawn-ui .menu-settings input:focus-visible { outline: 2px solid #9D5811; outline-offset: 3px; }
 .undrawn-ui .menu-journey .journey-actions button, .undrawn-ui .menu-practice button { min-height: 44px; }
-.undrawn-ui :is(.clear-hook,.clear-share) { min-height: 30px; border-radius: 6px; }
 .undrawn-ui .mobile-view-tabs button { border-radius: 8px; }
 .undrawn-ui .mobile-view-tabs button.active { box-shadow: inset 0 -2px 0 #B67421; }
 .undrawn-ui #world-expand { border-radius: 10px; color: #20394E; background: #FFFDF5F2; box-shadow: 0 2px 6px #15294226; }

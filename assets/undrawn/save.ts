@@ -14,7 +14,7 @@ import {
   parseGeneratedLevelId, practiceTrioIds, shiftDateKey, weekDateKeys,
 } from '../core/level-id';
 
-import { parseCheckpoint, type Checkpoint } from '../core/checkpoint';
+import { parseCheckpoint, sameCheckpoint, type Checkpoint } from '../core/checkpoint';
 
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -342,17 +342,49 @@ export function outsideCampaign(save: SaveData): Pick<SaveData, 'shelved'> {
   return shelf(pending.filter(entry => !isCampaignLevelId(entry.id)), '');
 }
 
-/** Parse untrusted JSON into a usable save, never throwing. */
+/** Only consume complete writes. A malformed or unavailable record must
+ * never be mistaken for another tab deliberately clearing its progress. */
+function parseStored(raw: string | null): SaveData | undefined {
+  if (raw === null) return emptySave();
+  try { return decodeSave(JSON.parse(raw)); } catch { return; }
+}
+
 export function readSave(storage: StorageLike | undefined): SaveData {
-  const fallback = emptySave();
-  if (!storage) return fallback;
-  try {
-    const raw = storage.getItem(SAVE_KEY);
-    if (!raw) return fallback;
-    return decodeSave(JSON.parse(raw)) ?? fallback;
-  } catch {
-    return fallback;
+  return observeSave(storage).initial;
+}
+
+/** Track what this tab has actually seen. Background tabs may wake with a
+ * queue of obsolete storage events, so always consult the current value. */
+export function observeSave(storage: StorageLike | undefined) {
+  let seen: string | null | undefined;
+  function readChange(): SaveData | undefined {
+    if (!storage) return;
+    try {
+      const raw = storage.getItem(SAVE_KEY);
+      if (raw === seen) return;
+      seen = raw;
+      return parseStored(raw);
+    } catch { return; }
   }
+  function write(data: SaveData): boolean {
+    const raw = storeRecord(storage, data);
+    if (raw === undefined) return false;
+    seen = raw;
+    return true;
+  }
+  return { initial: readChange() ?? emptySave(), readChange, write };
+}
+
+/** Keep the open board while taking scores, settings and other drafts from
+ * disk. If this very board changed, an old engine snapshot must not win. */
+export function reconcileBoard(local: SaveData, incoming: SaveData): SaveData | undefined {
+  if (!incoming.started) return;
+  const here = changePage(incoming, local.levelId);
+  if (!sameCheckpoint(here.resume, local.resume)) return;
+  if (isCampaignLevelId(local.levelId)
+    && (here.cleared.includes(local.levelId) !== local.cleared.includes(local.levelId)
+      || local.cleared.some(id => !here.cleared.includes(id)))) return;
+  return here;
 }
 
 /** Validate and migrate both locally stored data and user-selected backups. */
@@ -402,15 +434,18 @@ export function decodeSave(data: unknown): SaveData | undefined {
   };
 }
 
+function storeRecord(storage: StorageLike | undefined, data: SaveData): string | undefined {
+  if (!storage) return;
+  try {
+    const raw = JSON.stringify(data);
+    storage.setItem(SAVE_KEY, raw);
+    return raw;
+  } catch { return; }
+}
+
 /** Returns false when the browser refuses to persist (private mode / quota). */
 export function writeSave(storage: StorageLike | undefined, data: SaveData): boolean {
-  if (!storage) return false;
-  try {
-    storage.setItem(SAVE_KEY, JSON.stringify(data));
-    return true;
-  } catch {
-    return false;
-  }
+  return storeRecord(storage, data) !== undefined;
 }
 
 export function clearSave(storage: StorageLike | undefined): void {

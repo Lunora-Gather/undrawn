@@ -3,6 +3,7 @@ import type { DevKitAppOptions } from '@forgeax/engine/devkit/plugin-build';
 import { definePack, definePackageId } from '@forgeax/engine/pack/source';
 import type { Plugin } from '@forgeax/engine/plugin';
 import { ok } from '@forgeax/engine/types';
+import { titleMark } from './title-page.ts';
 
 export const startup: Plugin.Object<DevKitAppOptions> = {
   name: 'undrawn/startup',
@@ -89,7 +90,7 @@ const options = {
             <path fill="#fff8ea" d="M24-5 26-1 34 0 26 1 24 5 22 1 14 0 22-1Z"/>
           </g>
         </svg>
-        <h1>未绘 <span>UNDRAWN</span></h1>
+        <h1 aria-label="未绘 UNDRAWN">${titleMark}<span>UNDRAWN</span></h1>
         <p class="cover-guide">点亮三张图纸的交点，帮小动物搭桥。</p>
         <div class="ink-track" role="progressbar" aria-label="游戏加载进度" aria-valuemin="0" aria-valuemax="100"><i></i></div>
         <div class="cover-status"><span></span><b>0%</b></div>
@@ -104,6 +105,8 @@ const options = {
         #forgeax-loading .book-cover { width: min(360px, 100%); min-width: 0; }
         #forgeax-loading svg { width: min(195px, 60%); height: auto; }
         #forgeax-loading h1 { margin: 14px 0 0; font: 600 33px/1.4 Georgia, serif; letter-spacing: .12em; }
+        #forgeax-loading h1 .title-mark { display: block; width: 108px; margin: 0 auto 8px; }
+        #forgeax-loading h1 .title-mark path:last-child { fill: #f1cf91; }
         #forgeax-loading h1 span { display: block; color: #f1cf91; font-size: 16px; letter-spacing: .32em; margin-top: 4px; }
         #forgeax-loading p { font-size: 14px; color: #e4edf6; margin: 20px 0; }
         #forgeax-loading .ink-track { background: #ffffff29; height: 5px; margin-top: 38px; border-radius: 3px; overflow: hidden; }
@@ -118,6 +121,7 @@ const options = {
         }
         @media (max-height: 480px) {
           #forgeax-loading svg { width: 118px; }
+          #forgeax-loading h1 .title-mark { width: 86px; }
           #forgeax-loading .ink-track { margin-top: 14px; }
           #forgeax-loading p, #forgeax-loading h1 { margin: 8px 0; }
         }

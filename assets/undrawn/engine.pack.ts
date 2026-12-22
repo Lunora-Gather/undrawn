@@ -27,7 +27,7 @@ import { ok, RenderQueue } from '@forgeax/engine/types';
 import { definePack, definePackageId } from '@forgeax/engine/pack/source';
 
 import { GameSession, type CommitResult } from '../core/game-state';
-import { stuckMessages } from '../core/diagnosis';
+import { routeFeedback } from '../core/diagnosis';
 import { LEVELS, getLevel } from '../core/levels';
 import { isCampaignLevelId } from '../core/level-id';
 import { levelPhases } from '../core/phases';
@@ -1435,7 +1435,7 @@ export const undrawnEngine: Plugin.Object<Record<string, never>> = {
         mechanics: [...level.mechanics],
         intro: level.intro ?? '',
         fixedVoxels: [...w.fixed],
-        protectedCount: level.protectedCells.length,
+        protectedVoxels: [...w.protectedSpace],
         checkpointCount: level.residents.reduce((n, r) => n + r.checkpoints.length, 0),
         minWrites: level.minWrites,
         levelTabs: LEVELS.map((l) => ({ id: l.id, label: `${l.id} ${l.title}` })),
@@ -1557,11 +1557,11 @@ export const undrawnEngine: Plugin.Object<Record<string, never>> = {
         levelId: level.id,
         cameraDistance: Math.round(fitDistance() * 100) / 100,
         cameraAspect: Math.round(cam.aspect * 1000) / 1000,
-        // Concrete "why am I still stuck" lines, derived from the committed
-        // world and the same BFS target the resident just failed to reach.
-        stuck: session.isComplete()
-          ? []
-          : stuckMessages(level, session.progress, w),
+        // Only a pristine board can show the last rewrite's diagnosis.
+        // A new stroke has its own live feedback and needs no second BFS.
+        ...(session.progress.writes > 0 && !draftCells.length && !session.isComplete()
+          ? routeFeedback(level, session.progress, w)
+          : { stuck: [], routeGaps: [] }),
         views: viewData,
         voxels: [...w.voxels].sort(),
         dynamic: [...w.dynamic].sort(),
@@ -1941,7 +1941,7 @@ export const undrawnEngine: Plugin.Object<Record<string, never>> = {
           refresh(session.undoDraft() ? '已撤销上一笔草稿' : '没有可撤销的草稿');
           break;
         case 'draftClear':
-          refresh(session.clearDraft() ? '草稿已清空 · 世界没有改变' : '草稿已经是空的');
+          refresh(session.clearDraft({ undoable: true }) ? '草稿已清空，可撤销恢复' : '草稿已经是空的');
           break;
         case 'reset':
           settleAnimation(false);

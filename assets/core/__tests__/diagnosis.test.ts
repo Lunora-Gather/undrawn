@@ -8,7 +8,7 @@ import type { LevelData, Progress } from '../types';
 import { GameSession } from '../game-state';
 import { getLevel } from '../levels';
 import { buildWorld, initialDrawings } from '../voxel';
-import { diagnoseStuck, stuckMessages } from '../diagnosis';
+import { diagnoseStuck, routeFeedback } from '../diagnosis';
 
 describe('未通关原因诊断', () => {
   it('第一关初始态：指出唯一缺口 (1,0,0)', () => {
@@ -29,7 +29,7 @@ describe('未通关原因诊断', () => {
     expect(s.commit().ok).toBe(true);
     expect(s.isComplete()).toBe(true);
     expect(diagnoseStuck(s.level, s.progress, s.world)).toEqual([]);
-    expect(stuckMessages(s.level, s.progress, s.world)).toEqual([]);
+    expect(routeFeedback(s.level, s.progress, s.world).stuck).toEqual([]);
   });
 
   it('第四关首次改写：说明居民 C 仍缺 (1,2,3)', () => {
@@ -70,7 +70,7 @@ describe('未通关原因诊断', () => {
     // A is at checkpoint 1 but not yet at its goal, so its next target is
     // diagnosed too; the UI caps the visible lines at two.
     expect(reports.find((r) => r.residentId === 'a')!.targetKind).toBe('checkpoint');
-    expect(stuckMessages(s.level, s.progress, s.world)).toHaveLength(2);
+    expect(routeFeedback(s.level, s.progress, s.world).stuck).toHaveLength(2);
   });
 
   it('第九关第一相位：B 缺 (6,0,5)，诊断不覆盖已抵达的居民', () => {
@@ -82,7 +82,8 @@ describe('未通关原因诊断', () => {
     expect(reports).toHaveLength(2);
     const b = reports.find((r) => r.residentId === 'b')!;
     expect(b.missing).toEqual([6, 0, 5]);
-    const capped = stuckMessages(s.level, s.progress, s.world, 1);
+    const { stuck: capped, routeGaps } = routeFeedback(s.level, s.progress, s.world, 1);
+    expect(routeGaps).toEqual([{ voxel: reports[0].missing!.join(','), missing: true }]);
     expect(capped).toHaveLength(1);
     expect(capped[0]).toContain('另有 1 位居民未抵达');
   });
@@ -101,6 +102,7 @@ describe('未通关原因诊断', () => {
     expect(reports[0].missing).toBeNull();
     expect(reports[0].blocked).toEqual([1, 1, 0]);
     expect(reports[0].text).toContain('挡住身体');
+    expect(routeFeedback(level, s.progress, world).routeGaps).toEqual([{ voxel: '1,1,0', missing: false }]);
   });
 
   it('names the BFS reachable boundary, not a naive straight-line gap', () => {
@@ -139,11 +141,13 @@ describe('未通关原因诊断', () => {
     expect(reports[0].missing).toBeNull();
     expect(reports[0].text).toContain('通路已连上');
     expect(reports[0].text).not.toContain('提交一次改写');
+    expect(reports[0].text).toContain('每次改写只走一站');
+    expect(routeFeedback(s.level, s.progress, world).routeGaps).toEqual([]);
   });
 
   it('counts the residents hidden by the two-line limit', () => {
     const s = new GameSession('04');
-    const lines = stuckMessages(s.level, s.progress, s.world);
+    const lines = routeFeedback(s.level, s.progress, s.world).stuck;
     expect(lines).toHaveLength(2);
     expect(lines[1]).toContain('另有 1 位居民未抵达');
   });

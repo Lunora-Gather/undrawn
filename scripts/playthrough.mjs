@@ -16,6 +16,7 @@ const READ = 'undrawn.session';
 /** @param {import('@forgeax/engine/devkit').PlayContext} play */
 export default async function playthrough(play) {
   const state = () => play.state(READ);
+  const storedGame = () => play.page.evaluate(() => JSON.parse(localStorage.getItem('undrawn.save.v1') ?? '{}'));
   const pixel = (v, a, b) => `.pixel[data-view="${v}"][data-a="${a}"][data-b="${b}"]`;
 
   /** Real pointer input on a DOM control, with a normalized-coordinate fallback. */
@@ -51,6 +52,11 @@ export default async function playthrough(play) {
   async function tool(selector) {
     await click('#more');
     await click(selector);
+    if (selector === '#reset' && await play.page.locator('#progress-dialog').isVisible()) {
+      assert.equal(await text('#progress-title'), '重置本关');
+      assert.equal(await play.page.evaluate(() => document.activeElement.id), 'progress-cancel');
+      await click('#progress-confirm');
+    }
   }
 
   async function openMenuSection(section) {
@@ -599,6 +605,11 @@ export default async function playthrough(play) {
           await play.screenshot('r07-read-full-diagnosis');
           await play.page.keyboard.press('Escape');
           assert(!await play.page.locator('#full-note').isVisible());
+          const beforeLocate = (await storedGame()).resume;
+          await click('#locate-note');
+          await play.page.locator('.pixel[data-located]:focus').waitFor({ state: 'visible', timeout: 4_000 });
+          assert.deepEqual((await storedGame()).resume, beforeLocate);
+          await play.screenshot('r07-locate-missing-support');
           await play.page.setViewportSize(desktop);
           await settle();
         }
@@ -1136,6 +1147,7 @@ export default async function playthrough(play) {
     assert.equal(done.complete, true, 'following the hints did not solve the daily');
     assert.equal(done.writes, done.minWrites, 'the hinted daily solve was not optimal');
     assert((await text('#clear-next')).includes('连续'), 'the clear card does not report the streak');
+    assert((await text('#clear-next')).includes('周目标 1/5'), 'the daily and menu disagree on the weekly goal');
     await settle();
     await play.screenshot('r22-daily-cleared');
 
@@ -1592,6 +1604,22 @@ export default async function playthrough(play) {
     const coveredPhone = await coveredControls(phone.tip);
     assert.equal(coveredPhone.length, 0, `the phone tip sits on live controls: ${JSON.stringify(coveredPhone)}`);
     await play.screenshot('r26-coach-phone');
+    const worldBefore = await rectOf('#world-area');
+    const firstCell = pixel('F', 1, 0);
+    const cellBefore = await rectOf(firstCell);
+    await click(firstCell);
+    await play.waitFor(s => s && s.hasDraftChanges, { read: READ });
+    await wait(360);
+    const nextTip = await coach();
+    assert.equal(nextTip.step, '2/2');
+    assert(inside(nextTip.tip, nextTip.shell));
+    assert(!overlaps(nextTip.tip, await rectOf('#commit')));
+    assert(Math.abs((await rectOf('#world-area')).bottom - worldBefore.bottom) < 1, 'first tap moved the world');
+    assert(Math.abs((await rectOf(firstCell)).top - cellBefore.top) < 1, 'first tap moved the drawing');
+    await play.screenshot('r26-coach-phone-draft');
+    await click('#undo');
+    await play.waitFor(s => s && !s.hasDraftChanges, { read: READ });
+    await waitForDom(() => document.querySelector('#coach-step')?.textContent === '1/2');
 
     // And a player who does not want it can send it away for good — the
     // dismissal lives in the tip, so it exists at this width too.
@@ -1724,7 +1752,7 @@ export default async function playthrough(play) {
       return { cx: a.left + a.width / 2, cy: a.top + a.height / 2 };
     });
     const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', {
-      type, touchPoints: points.map((p, i) => ({ x: p.x, y: p.y, id: i + 1 })),
+      type, touchPoints: points.map((p, i) => ({ x: p.x, y: p.y, id: p.id ?? i + 1 })),
     });
     const fingers = (ox, oy, gap) => [{ x: ox - gap / 2, y: oy }, { x: ox + gap / 2, y: oy }];
     /** Two fingers sliding together by (dx, dy): the gap never changes. */
@@ -1786,6 +1814,24 @@ export default async function playthrough(play) {
     assert(same(reset.target, home.target), `「复位视角」 did not restore the target: ${reset.target}`);
     assert(Math.abs(reset.yaw - home.yaw) < 0.02, '「复位视角」 did not restore the heading');
     assert.equal(reset.distance, home.distance, '「复位视角」 did not restore the zoom');
+
+    // Keep the first finger on the glass after a pinch, then orbit.
+    // The touch identifier isn't necessarily the pointer id of this finger.
+    const pair = fingers(geo.cx, geo.cy, 80);
+    await touch('touchStart', pair);
+    const wide = fingers(geo.cx, geo.cy, 110);
+    await touch('touchMove', wide);
+    // CDP's touchEnd names the released contacts, not the survivors.
+    await touch('touchEnd', [{ ...wide[1], id: 2 }]);
+    for (let i = 1; i <= 4; i++) {
+      await touch('touchMove', [{ x: wide[0].x + 14 * i, y: wide[0].y }]);
+      await wait(30);
+    }
+    await touch('touchEnd', []);
+    await play.waitFor(s => Math.abs(s.camera.yaw - home.yaw) > .12, { read: READ });
+    await play.screenshot('r28-one-finger-after-pinch');
+    await click('#compass');
+    await play.waitFor(s => s.camera.yaw === home.yaw, { read: READ });
 
     await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
     await page.setViewportSize({ width: 1280, height: 720 });
@@ -2130,6 +2176,30 @@ export default async function playthrough(play) {
       return toast.width <= 1 || toast.bottom <= expand.top;
     }), 'copy status obscures the camera controls');
     await play.screenshot('r32-phone-share');
+    for (const [width, height] of [[320, 568], [568, 320]]) {
+      await play.page.setViewportSize({ width, height });
+      await settle();
+      await click('#tab-T');
+      await settle();
+      const info = await play.page.evaluate(() => {
+        const box = sel => document.querySelector(sel).getBoundingClientRect();
+        const scroll = document.querySelector('.sidebar-scroll');
+        return {
+          overflow: scroll.scrollHeight - scroll.clientHeight,
+          space: box('.dock').top - box('#clear-card').bottom,
+          gap: box('#clear-card').top - box('#sheet-T').bottom,
+          world: box('#world-area').height,
+          orientation: document.querySelector('#mobile-view-tabs').getAttribute('aria-orientation'),
+        };
+      });
+      assert(info.overflow <= 1 && info.space >= 0 && info.gap >= 0, JSON.stringify(info));
+      assert(info.world >= 158, JSON.stringify(info));
+      assert.equal(info.orientation, width === 568 ? 'vertical' : 'horizontal');
+      await play.screenshot('r32-daily-' + width);
+    }
+    await play.page.locator('#tab-T').focus();
+    await play.page.keyboard.press('ArrowUp');
+    assert.equal(await play.page.locator('#tab-F').getAttribute('aria-selected'), 'true');
     await play.page.setViewportSize({ width: 1280, height: 720 });
     await settle();
   });
@@ -2904,7 +2974,6 @@ export default async function playthrough(play) {
     await page.setViewportSize({ width: 1280, height: 720 });
   });
 
-  const storedGame = () => play.page.evaluate(() => JSON.parse(localStorage.getItem('undrawn.save.v1') ?? '{}'));
   await play.step('r48-return-to-unfinished-page', async () => {
     await switchLevel('04');
     await settle();
@@ -3107,5 +3176,125 @@ export default async function playthrough(play) {
     await download.delete();
   });
 
-  return { requirements: 52, levelsCleared: cleared.length, cleared, performance: performanceReport };
+  // Reading or experimenting in Rules must never edit the real board.
+  await play.step('r53-interactive-rule-sheet', async () => {
+    const page = play.page;
+    const initial = await state();
+    assert(initial.hasDraftChanges);
+    const saved = await storedGame();
+    await click('#rule-toggle');
+    assert(await page.locator('.dock[inert]').count());
+    assert(await page.locator('.sidebar-scroll[inert]').count());
+    assert.equal(await text('#demo-result'), '有方块');
+    await click('[data-demo="T"]');
+    await click('[data-demo="F"]');
+    await click('[data-demo="T"]');
+    assert.equal(await text('#demo-result'), '无方块');
+    await page.keyboard.press('Control+z');
+    await page.keyboard.press('r');
+    assert(!(await page.locator('#progress-dialog').isVisible()));
+    await play.screenshot('r53-rule-example-off');
+    await click('[data-demo="F"]');
+    assert.equal(await text('#demo-result'), '有方块');
+    await play.screenshot('r53-rule-example-on');
+    await page.keyboard.press('Escape');
+    await waitForDom(() => document.activeElement?.id === 'rule-toggle');
+    assert.equal(await count('.dock[inert],.sidebar-scroll[inert]'), 0);
+    assert.equal((await state()).draftEditCount, initial.draftEditCount);
+    assert.deepEqual(await storedGame(), saved);
+  });
+
+  // A blocked rewrite should lead to the relevant drawing, without toggling
+  // a cell or silently revealing a paid hint. Enter cannot bypass the guard.
+  await play.step('r54-follow-conflict', async () => {
+    const page = play.page;
+    await switchLevel('02');
+    await settle();
+    await tool('#reset');
+    await play.waitFor(s => s.writes === 0 && !s.hasDraftChanges && !s.canUndoDraft, { read: READ });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await settle();
+    await click('#tab-F');
+    await setCell('F', 1, 0, true);
+    await play.waitFor(s => s.conflictReasons.length > 0, { read: READ });
+    const draft = (await storedGame()).resume;
+    assert.equal(draft.hints, 0);
+    const front = pixel('F', 1, 0);
+    const top = pixel('T', 1, 2);
+    const follow = async (selector) => {
+      await click('#locate-note');
+      await page.locator(selector + '[data-located]').waitFor({ state: 'visible', timeout: 4_000 });
+      assert(await page.locator(selector).evaluate(el => el === document.activeElement));
+      assert.deepEqual((await storedGame()).resume, draft);
+    };
+    await follow(top);
+    await page.keyboard.press('Enter');
+    await wait(200);
+    assert.equal((await state()).draftEditCount, 1);
+    assert(await page.locator('#commit').isDisabled());
+    await play.screenshot('r54-related-view');
+    await follow(front);
+    await follow(top);
+    await setCell('T', 1, 2, false);
+    await play.waitFor(s => s.conflictReasons.length === 0 && s.draftEditCount === 2, { read: READ });
+    assert(await page.locator('#commit').isEnabled());
+    assert.equal((await storedGame()).resume.hints, 0);
+    await play.screenshot('r54-conflict-resolved');
+  });
+
+  // Clearing a multi-cell draft is one reversible action, even after reload.
+  await play.step('r55-cancel-reset-and-undo-clear', async () => {
+    const page = play.page;
+    const draft = (await storedGame()).resume;
+    await page.keyboard.press('r');
+    await waitForDom(() => document.activeElement?.id === 'progress-cancel');
+    await play.screenshot('r55-reset-reviewed');
+    await page.keyboard.press('Escape');
+    await waitForDom(() => !document.querySelector('#progress-dialog').open);
+    assert.deepEqual((await storedGame()).resume, draft);
+    await tool('#draft-clear');
+    await play.waitFor(s => !s.hasDraftChanges && s.canUndoDraft, { read: READ });
+    const cleared = (await storedGame()).resume;
+    assert.equal(cleared.drafts.length, draft.drafts.length + 1);
+    await play.reload();
+    await play.waitFor(s => s?.levelId === '01', { read: READ, timeoutMs: 30_000 });
+    await click('#menu-continue');
+    await play.waitFor(s => s.levelId === '02' && !s.hasDraftChanges && s.canUndoDraft, { read: READ });
+    await settle();
+    await click('#undo');
+    await play.waitFor(s => s.levelId === '02' && s.draftEditCount === 2, { read: READ });
+    assert.deepEqual((await storedGame()).resume, draft);
+    await play.screenshot('r55-recovered-strokes');
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await settle();
+  });
+
+  await play.step('r56-compass-and-pointer', async () => {
+    const page = play.page;
+    const saved = await storedGame();
+    const home = (await state()).camera;
+    const area = await page.locator('#world-area').boundingBox();
+    const x = Math.round(area.x + area.width / 2), y = Math.round(area.y + area.height / 2);
+    const drag = async (dx, dy) => {
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + dx, y + dy);
+      await page.mouse.up();
+      await wait(200);
+    };
+    await drag(2, 2);
+    assert.deepEqual((await state()).camera, home, 'a small tap moved the world');
+    await page.keyboard.press('Escape');
+    await drag(84, 12);
+    assert(Math.abs((await state()).camera.yaw - home.yaw) > .3, 'drag did not orbit');
+    assert(await page.locator('#compass .compass-reset').isVisible());
+    await play.screenshot('r56-turned-board');
+    await click('#compass');
+    await play.waitFor(s => s.camera.yaw === home.yaw, { read: READ });
+    assert.deepEqual((await state()).camera, home);
+    assert.deepEqual((await storedGame()).resume, saved.resume);
+    await play.screenshot('r56-compass-reset');
+  });
+
+  return { requirements: 56, levelsCleared: cleared.length, cleared, performance: performanceReport };
 }

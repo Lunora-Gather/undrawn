@@ -4,7 +4,7 @@ import {
   SAVE_KEY, SAVE_VERSION, PRACTICE_DAILY_GOAL, dailyCleared, dailyCovered, emptySave, hasProgress,
   mendAvailable, mendedToday, mergeSaves, practiceTrio, readSave, weekProgress, writeSave, clearSave,
   recordClear, recordClearWithPar, recordDailyClear, visibleStreak, allCleared, saveLevelIsValid,
-  browserStorage, type StorageLike, type SaveData,
+  browserStorage, observeSave, reconcileBoard, changePage, type StorageLike, type SaveData,
 } from '../save';
 import { parseGeneratedLevelId, practiceTrioIds } from '../../core/level-id';
 
@@ -31,6 +31,53 @@ it('keeps only valid local replay data without letting a bad replay erase scores
     expect(readSave(store).resume).toBeUndefined();
     expect(readSave(store).best).toEqual(local.best);
   }
+});
+
+describe('multiple tabs', () => {
+  const two = { id: '02', layout: 123, hints: 1, writes: [3], drafts: [3, 7] };
+  const four = { id: '04', layout: 456, hints: 0, writes: [], drafts: [0, 1] };
+  const local = { ...emptySave(), started: true, levelId: '02', resume: two };
+
+  it('reads the latest complete write once, including after a suspended tab wakes', () => {
+    const store = memory();
+    const a = observeSave(store);
+    const b = observeSave(store);
+    expect(a.write(local)).toBe(true);
+    expect(a.readChange()).toBeUndefined();
+    expect(a.write({ ...local, largeText: true })).toBe(true);
+    const external = b.readChange()!;
+    expect(external).toEqual({ ...local, largeText: true });
+    expect(reconcileBoard(local, external)).toEqual(external);
+    expect(b.readChange()).toBeUndefined();
+    store.raw.set(SAVE_KEY, '{');
+    expect(b.readChange()).toBeUndefined();
+    clearSave(store);
+    expect(b.readChange()).toEqual(emptySave());
+  });
+
+  it('keeps the local board, new scores, other drafts and settings without echoing old progress', () => {
+    const incoming = {
+      ...changePage(local, '04'), resume: four, best: { '01': 1 }, cleared: ['01'], largeText: true,
+    };
+    const active = reconcileBoard(local, incoming)!;
+    expect(active).toMatchObject({
+      levelId: '02', resume: two, shelved: [four], best: { '01': 1 }, cleared: ['01'], largeText: true,
+    });
+    const undone = { ...active, resume: undefined };
+    const seenInFour = reconcileBoard(incoming, undone)!;
+    expect(seenInFour.resume).toEqual(four);
+    expect(seenInFour.shelved).toBeUndefined();
+    expect(reconcileBoard(seenInFour, { ...undone, cleared: [], best: {} })).toBeUndefined();
+  });
+
+  it('suspends a stale board after an explicit reset or an edit of the same puzzle', () => {
+    expect(reconcileBoard(local, emptySave())).toBeUndefined();
+    expect(reconcileBoard(local, { ...local, resume: { ...two, hints: 2 } })).toBeUndefined();
+    expect(reconcileBoard(local, { ...local, resume: undefined })).toBeUndefined();
+    expect(reconcileBoard({ ...local, resume: undefined }, {
+      ...local, resume: undefined, cleared: ['02'],
+    })).toBeUndefined();
+  });
 });
 
 const LEVEL_IDS = ['01', '02', '03', '04', '05', '06'];

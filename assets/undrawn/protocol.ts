@@ -1,4 +1,5 @@
 /** Message protocol between the browser UI realm and the engine realm. */
+import type { RouteGap } from '../core/diagnosis';
 import type { Mechanic } from '../core/types';
 
 import { parseCheckpoint, type Checkpoint } from '../core/checkpoint';
@@ -9,7 +10,7 @@ export const UNDRAWN_CHANNEL = 'undrawn';
  * runtime, so a cached UI bundle talking to a rebuilt engine shows a clear
  * error instead of silently rendering a half-valid snapshot.
  */
-export const UNDRAWN_PROTOCOL_VERSION = 16;
+export const UNDRAWN_PROTOCOL_VERSION = 18;
 
 export type CameraMessage =
   | { kind: 'camera'; action: 'reset' }
@@ -242,7 +243,7 @@ export interface LevelStatic {
   /** One-time tutorial line for a level that introduces a new mechanic. */
   intro: string;
   fixedVoxels: string[];
-  protectedCount: number;
+  protectedVoxels: string[];
   checkpointCount: number;
   minWrites: number;
   /** The real level index, so the tab row can never drift from LEVELS. */
@@ -338,6 +339,7 @@ export interface EngineToUi {
   cameraAspect: number;
   /** Why a legal world still leaves residents short of their goals. */
   stuck: string[];
+  routeGaps: RouteGap[];
   views: Record<'F' | 'T' | 'S', {
     cells: string[];           // enabled draft cells "a,b"
   }>;

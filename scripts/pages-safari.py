@@ -59,6 +59,17 @@ def play(browser, url):
 
     browser.get(url)
     click("#menu-start", starting=True)
+    # This miniature is a safe example. No change here belongs to the game.
+    before = browser.execute_script("return localStorage.getItem('undrawn.save.v1')")
+    click("#rule-toggle")
+    click('button[data-demo="T"]')
+    wait.until(conditions.text_to_be_present_in_element((By.ID, "demo-result"), "无方块"))
+    click('button[data-demo="T"]')
+    wait.until(conditions.text_to_be_present_in_element((By.ID, "demo-result"), "有方块"))
+    click("#rule-detail-close")
+    if browser.execute_script("return localStorage.getItem('undrawn.save.v1')") != before:
+        raise RuntimeError("The example changed the player's saved game")
+    print("Safari verified the interactive example without editing the board.", flush=True)
     click('.pixel[data-view="F"][data-a="1"][data-b="0"]')
     click("#commit")
     click("#next")
@@ -84,7 +95,23 @@ def play(browser, url):
     wait.until(conditions.visibility_of_element_located((By.CSS_SELECTOR, cell + '[aria-pressed="false"]')))
     click(cell)
     wait.until(conditions.visibility_of_element_located(selected))
+    click("#locate-note")
+    wait.until(conditions.visibility_of_element_located((
+        By.CSS_SELECTOR, '.pixel[data-located][data-view="T"][data-a="1"][data-b="2"]',
+    )))
+    if not browser.find_elements(*selected):
+        raise RuntimeError("The original draft disappeared when locating a conflict")
+    if browser.find_element(By.ID, "commit").is_enabled():
+        raise RuntimeError("An unresolved conflict enabled the rewrite button")
     capture_controls(browser, "resumed")
+    if browser.find_element(By.ID, "tab-F").is_displayed():
+        click("#tab-F")
+    click("#more")
+    click("#draft-clear")
+    wait.until(conditions.visibility_of_element_located((By.CSS_SELECTOR, cell + '[aria-pressed="false"]')))
+    click("#undo")
+    wait.until(conditions.visibility_of_element_located(selected))
+    print("Safari located the related cell, cleared the draft and undid that clear.", flush=True)
     # Test a separate canvas, leaving the game's rendering context untouched.
     # An unavailable compositor is distinct from a failure to restore a move.
     if not browser.execute_script("""

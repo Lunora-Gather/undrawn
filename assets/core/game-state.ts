@@ -108,13 +108,15 @@ export class GameSession {
       game.draft_ = decode(mask);
       if (!game.commit().ok || game.isComplete()) return;
     }
-    // Adjacent draft states must differ by exactly one editable cell.
+    // A stroke changes one cell. The only legal multi-cell edit is
+    // clearing the entire draft back to this committed drawing.
+    const committed = game.mask(game.draft_);
     let previous: number | undefined;
     for (const mask of data.drafts) {
       if (mask >= 2 ** n) return;
       if (previous !== undefined) {
         const delta = mask ^ previous;
-        if (!delta || (delta & (delta - 1))) return;
+        if (!delta || (mask !== committed && (delta & (delta - 1)))) return;
         game.draftHistory_.push(game.draft_);
       }
       game.draft_ = decode(mask);
@@ -242,11 +244,13 @@ export class GameSession {
     return true;
   }
 
-  /** Discard every uncommitted edit, keeping world history and resident progress. */
-  clearDraft(): boolean {
-    if (!this.hasDraftChanges && this.draftHistory_.length === 0) return false;
+  /** A user-initiated clear is one undoable operation, even after a reload.
+   * Internal history disposal still discards the undo stack. */
+  clearDraft(options: { undoable?: boolean } = {}): boolean {
+    if (!this.hasDraftChanges && (options.undoable || !this.draftHistory_.length)) return false;
+    if (options.undoable) this.rememberDraft();
+    else this.draftHistory_ = [];
     this.draft_ = draftFromDrawings(this.world_.drawings);
-    this.draftHistory_ = [];
     return true;
   }
 

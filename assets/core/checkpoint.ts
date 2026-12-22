@@ -12,6 +12,15 @@ export interface Checkpoint {
   readonly hints: number;
 }
 
+/** Serialization order differs between the engine and a restored save. */
+export function sameCheckpoint(a: Checkpoint | undefined, b: Checkpoint | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.id !== b.id || a.layout !== b.layout || a.hints !== b.hints) return false;
+  return a.writes.length === b.writes.length && a.drafts.length === b.drafts.length
+    && a.writes.every((mask, i) => mask === b.writes[i])
+    && a.drafts.every((mask, i) => mask === b.drafts[i]);
+}
+
 export function parseCheckpoint(value: unknown, id: string): Checkpoint | undefined {
   if (!value || typeof value !== 'object') return;
   const { id: savedId, layout, writes, drafts, hints } = value as Record<string, unknown>;

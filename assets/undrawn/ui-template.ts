@@ -1,4 +1,5 @@
 import { glyph } from './controls.ts';
+import { titleMark } from './title-page.ts';
 
 /** Engraved dial ticks. Major ticks land on the three world axes; the rest
  *  are fine graduations that only read at full size (hidden on narrow screens). */
@@ -20,24 +21,12 @@ export const TEMPLATE = `
   <div id="transition" class="transition" aria-hidden="true"></div>
   <div id="world-area" tabindex="-1" aria-label="三维世界视图">
     <div id="anim-status" class="anim-status" hidden><span class="anim-pulse"></span><span id="anim-text"></span></div>
-    <div id="compass" class="compass" aria-label="相机方位罗盘">
-      <div class="compass-head"><span class="compass-heading">视角方位</span><span class="compass-head-en">VIEW</span></div>
+    <button id="compass" class="compass" type="button" aria-label="复位视角" title="复位视角">
       <svg class="compass-svg" viewBox="0 0 100 100" aria-hidden="true">
-        <defs>
-          <pattern id="compass-hatch" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-            <line x1="0" y1="0" x2="0" y2="4" stroke="#344354" stroke-opacity="0.09" stroke-width="1.2"></line>
-          </pattern>
-        </defs>
-        <circle class="compass-face" cx="50" cy="50" r="46"></circle>
-        <circle class="compass-hatch" cx="50" cy="50" r="46" fill="url(#compass-hatch)"></circle>
+        <circle class="compass-face" cx="50" cy="50" r="49"></circle>
         <circle class="compass-ring" cx="50" cy="50" r="43"></circle>
         <g class="compass-ticks">${COMPASS_TICKS}</g>
-        <circle class="compass-dial" cx="50" cy="50" r="35"></circle>
-        <circle class="compass-dial-inner" cx="50" cy="50" r="27"></circle>
-        <g class="compass-rose" aria-hidden="true">
-          <path d="M50 24 L52.2 46 L76 50 L52.2 54 L50 76 L47.8 54 L24 50 L47.8 46 Z"></path>
-          <path class="compass-rose-inner" d="M50 38 L51.1 48 L62 50 L51.1 52 L50 62 L48.9 52 L38 50 L48.9 48 Z"></path>
-        </g>
+        <circle class="compass-dial" cx="50" cy="50" r="31"></circle>
         <line id="compass-axis-x" class="compass-axis" x1="50" y1="50" x2="86" y2="66"></line>
         <line id="compass-axis-y" class="compass-axis" x1="50" y1="50" x2="50" y2="12"></line>
         <line id="compass-axis-z" class="compass-axis" x1="50" y1="50" x2="14" y2="66"></line>
@@ -47,15 +36,14 @@ export const TEMPLATE = `
         <text id="compass-label-y" class="compass-label" x="50" y="9">Y</text>
         <text id="compass-label-z" class="compass-label" x="10" y="70">Z</text>
       </svg>
-      <div class="compass-foot"><span class="compass-dot"></span><span id="compass-view">俯视 T(x,z)</span></div>
-    </div>
+      <span class="compass-foot"><span id="compass-view">俯视 T</span><span class="compass-reset">${glyph('reset')}复位</span></span>
+    </button>
     <div id="pick-note" class="pick-note" hidden></div>
     <button id="world-expand" class="world-expand" type="button" aria-pressed="false"
       title="把 3D 视图展开到整屏，图纸暂时收起">展开 3D</button>
     <div id="world-mobile-status" aria-label="本局进度"></div>
     <div id="a11y-diagnosis" class="a11y-live" role="status" aria-live="polite"></div>
     <div id="message" class="toast" role="status" aria-live="polite"></div>
-    <div id="ending" class="ending"></div>
     <div class="world-info">
       <div id="world-readout" class="world-readout"></div>
     </div>
@@ -90,14 +78,14 @@ export const TEMPLATE = `
       <div id="views"></div>
       <div class="rail-note" id="rail-note" data-mode="rule">
         <div class="clear-card" id="clear-card">
-          <div class="clear-head"><span class="clear-title">本关完成</span><span class="clear-tag clear-par" id="clear-par"></span></div>
-          <div class="clear-summary" id="clear-summary"></div>
+          <div class="clear-head"><span class="clear-title">${glyph('solved')}本关完成</span><span class="clear-tag clear-par" id="clear-par"></span></div>
+          <div class="clear-summary" id="clear-summary"><span id="clear-mini"></span></div>
+          <div id="ending" class="ending"></div>
           <div class="clear-foot">
             <div class="clear-next" id="clear-next"></div>
             <button class="clear-hook" id="clear-hook" type="button" hidden></button>
             <button class="clear-share" id="clear-share" type="button" hidden>复制成绩</button>
           </div>
-          <div class="clear-mini" id="clear-mini"></div>
         </div>
       </div>
     </div>
@@ -111,6 +99,7 @@ export const TEMPLATE = `
           <div id="stuck" class="stuck"></div>
           <div id="stuck-card" class="stuck-card" aria-hidden="true"></div>
         </div>
+        <button id="locate-note" type="button" hidden></button>
         <button id="read-note" type="button" hidden popovertarget="full-note">全文</button>
         <div id="full-note" popover="auto" role="region" aria-label="完整说明" tabindex="0"></div>
       </div>
@@ -133,36 +122,55 @@ export const TEMPLATE = `
     </div>
     <div class="rule-detail" id="rule-detail" role="region" aria-label="世界的规则" hidden>
       <div class="rule-detail-head">
-        <span>世界的规则 <em id="detail-badge"></em></span>
-        <button id="rule-detail-close" type="button" aria-label="收起规则">收起 ×</button>
+        <button id="rule-detail-close" type="button" aria-label="收起规则，返回图纸">${glyph('left')}返回图纸</button>
+        <span id="detail-badge"></span>
       </div>
-      <div class="detail-formula"><span class="f-t">V(x,y,z) =</span> <span class="f-t">F(x,y) ∧</span> <span class="f-t">T(x,z) ∧</span> <span class="f-t">S(z,y)</span></div>
-      <div class="detail-note">可改写方块需要三张图纸同时点亮对应格。关闭其中一格，这条线上的可改写方块就会消失。</div>
-      <div class="detail-section">图例 · LEGEND</div>
-      <div class="detail-legend">
-        <span><i class="swatch sw-fixed"></i>固定平台 · 不受图纸影响</span>
-        <span><i class="swatch sw-dynamic"></i>可改写 · 虚线格</span>
-        <span><i class="swatch sw-locked"></i>锁定 · 带 × 不可改</span>
-        <span><i class="swatch sw-resident"></i>居民 · 同色星纹为终点</span>
-      </div>
-      <div class="detail-section">本关 · LEVEL</div>
-      <div class="detail-goal" id="detail-goal"></div>
+      <h2 class="detail-goal" id="detail-goal"></h2>
       <div class="detail-facts" id="detail-facts"></div>
       <ul class="detail-points" id="detail-points"></ul>
       <details class="phase-detail" id="phase-detail" hidden>
-        <summary>本关相位速查 · PHASE</summary>
+        <summary>本关相位速查</summary>
         <div id="phase-detail-rows"></div>
-        <div class="phase-note-inline">一次只亮一组 · 混开会撞出幽灵方块</div>
+        <div class="phase-note-inline">每次点亮一组。混用不同组的格子可能会在保护区生成方块。</div>
       </details>
+
+      <section aria-labelledby="example-name" class="rule-example">
+        <h3 id="example-name">方块怎样出现？</h3>
+        <p>同一位置在三张图里都亮起，才会生成方块。试着开关下面的格子，不会改变本局。</p>
+        <div class="demo-row" role="group" aria-label="试一试三张图纸的交点">
+          <button type="button" data-demo="F" aria-pressed="true"><i>${glyph('check')}</i>主视图</button>
+          <button type="button" data-demo="T" aria-pressed="true"><i>${glyph('check')}</i>俯视图</button>
+          <button type="button" data-demo="S" aria-pressed="true"><i>${glyph('check')}</i>侧视图</button>
+          ${glyph('arrow')}
+          <output id="demo-result" aria-live="polite" aria-atomic="true">
+            <svg viewBox="0 0 32 32" aria-hidden="true">
+              <path fill="#90D3CF" d="M2 8 16 1 30 8 16 15Z"/>
+              <path fill="#45A5A2" d="M2 8 16 15V31L2 24Z"/>
+              <path fill="#266B76" d="M30 8 16 15V31L30 24Z"/>
+              <path class="demo-gap" d="M2 8 16 1 30 8V24L16 31 2 24Z M2 8 16 15 30 8 M16 15V31"/>
+            </svg>
+            <span>有方块</span>
+          </output>
+        </div>
+        <div class="detail-formula"><span>V(x,y,z) =</span> <span>F(x,y) ∧</span> <span>T(x,z) ∧</span> <span>S(z,y)</span></div>
+      </section>
+
+      <h3>图纸和棋盘</h3>
+      <div class="detail-legend">
+        <span><i class="swatch sw-fixed"></i>固定平台，始终存在</span>
+        <span><i class="swatch sw-dynamic"></i>虚线格，可以开关</span>
+        <span><i class="swatch sw-locked"></i>斜纹格，无法点亮</span>
+        <span><i class="swatch sw-resident"></i>同色星标，居民的终点</span>
+      </div>
+      <p class="detail-foot">图纸只预览变化。点「改写世界」，居民才会沿着新路前进。</p>
       <details class="shortcut-detail" id="shortcut-detail">
-        <summary>操作与快捷键 · CONTROLS</summary>
-        <div><strong>鼠标</strong><span>左键拖动旋转，右键或中键拖动平移，滚轮缩放。</span></div>
+        <summary>操作与快捷键</summary>
+        <div><strong>鼠标</strong><span>左键拖动旋转，右键或中键拖动平移，滚轮缩放。点右上角罗盘复位视角。</span></div>
         <div><strong>触控</strong><span>单指拖动旋转，双指拖动平移，双指捏合或张开缩放。</span></div>
         <div><strong>方块</strong><span>点击方块，查看它在三张图纸上对应的格子。再点一次取消固定。</span></div>
-        <div><strong>图纸</strong><span>图纸标签获得焦点时，用左右键切换视图。在图纸内用方向键移动，空格切换格子。Enter 改写世界，Ctrl / ⌘ + Z 优先撤销草稿。</span></div>
+        <div><strong>图纸</strong><span>在图纸标签上用方向键切换视图。在图纸内用方向键移动，空格切换格子。Enter 改写世界，Ctrl / ⌘ + Z 优先撤销草稿。</span></div>
         <div><strong>键盘</strong><span>方向键旋转视角 · + / − 缩放 · R 重置 · H 提示 · M 菜单 · [ / ] 切换关卡 · Esc 收起规则</span></div>
       </details>
-      <div class="detail-foot">改写世界会让居民重新寻路；撤销 / 重置可回到之前的图纸。</div>
     </div>
   </aside>
   <div id="coach" class="coach" hidden>
@@ -176,31 +184,31 @@ export const TEMPLATE = `
   <div id="menu" class="menu" role="dialog" aria-modal="true" aria-label="UNDRAWN 主菜单" hidden>
     <div class="menu-card" data-page="home">
       <div class="menu-hero">
-        <div class="menu-brand" id="menu-brand">UNDRAWN <span>未绘</span></div>
+        <div class="menu-brand" id="menu-brand">${titleMark}UNDRAWN <span>未绘</span></div>
         <button id="menu-back" class="menu-back" type="button" hidden>主菜单</button>
         <button id="menu-levels" class="menu-close" type="button" aria-label="返回本局" title="返回本局"></button>
       </div>
       <div id="menu-home">
-        <p id="menu-intro" class="menu-intro">点亮格子、改写世界，让居民走到终点。</p>
+        <p id="menu-intro" class="menu-intro">在三张图纸间，为小动物铺一条路。</p>
         <div class="menu-actions menu-actions-hero">
           <button id="menu-continue" class="menu-primary" type="button" hidden>${glyph('play')}<span id="menu-continue-verb">继续</span><span id="menu-continue-label"></span></button>
-          <button id="menu-start" class="menu-primary" type="button">${glyph('play')}<span>开始战役</span></button>
+          <button id="menu-start" class="menu-primary" type="button">${glyph('play')}<span>开始旅程</span></button>
         </div>
         <nav class="menu-entries" aria-label="主菜单功能">
-          <button id="menu-show-campaign" type="button" aria-controls="menu-campaign">${glyph('grid')}<span>战役选关</span><small id="menu-campaign-summary"></small></button>
+          <button id="menu-show-campaign" type="button" aria-controls="menu-campaign">${glyph('grid')}<span>旅程选关</span><small id="menu-campaign-summary"></small></button>
           <button id="menu-show-daily" type="button" aria-controls="menu-daily-panel">${glyph('calendar')}<span>每日一题与练习</span><small id="menu-daily-summary"></small></button>
           <button id="menu-show-settings" type="button" aria-controls="menu-settings-panel">${glyph('settings')}<span>设置</span><small id="save-warning" hidden>无法自动保存</small></button>
         </nav>
       </div>
       <section class="menu-journey" id="menu-campaign" aria-labelledby="menu-campaign-heading" hidden>
-        <h2 class="menu-section-title" id="menu-campaign-heading" tabindex="-1">战役选关</h2>
+        <h2 class="menu-section-title" id="menu-campaign-heading" tabindex="-1">旅程选关</h2>
         <div id="menu-stats" class="menu-stats"></div>
-        <div id="menu-level-list" class="menu-level-list" aria-label="战役关卡"></div>
+        <div id="menu-level-list" class="menu-level-list" aria-label="旅程关卡"></div>
         <div class="menu-actions journey-actions">
           <button id="menu-mastery" type="button">掌握度挑战</button>
           <button id="menu-random" type="button">随机重绘</button>
           <button id="menu-ending" type="button" hidden>查看结局</button>
-          <button id="menu-restart" type="button" aria-haspopup="dialog" hidden>重开战役…</button>
+          <button id="menu-restart" type="button" aria-haspopup="dialog" hidden>重开旅程…</button>
         </div>
       </section>
       <section class="menu-daily" id="menu-daily-panel" aria-labelledby="menu-daily-heading" hidden>

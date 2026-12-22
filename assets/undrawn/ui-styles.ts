@@ -17,6 +17,11 @@ export const CSS = `
    side. Shift the rendered image so the world centre lands in the visible 3D
    area instead of behind the rail. Scope to OUR canvas: host dev UI may add
    other canvases that must not be translated. */
+/* The unscaled retina buffer can be twice as tall as the viewport.
+   overflow:hidden still lets WebKit scroll that buffer on focus or taps,
+   displacing both the controls and the pointer mapping. Only inner sheets
+   and dialogs may scroll, never the canvas host. */
+#app-shell:has(.undrawn-ui) { overflow: clip; }
 #app-shell > canvas { transform-origin: 0 0; transform: translate(calc(-1 * var(--undrawn-canvas-shift, 0px)), calc(-1 * var(--undrawn-canvas-shift-y, 0px))) scale(var(--undrawn-canvas-scale, 1)); }
 /* The canvas is laid out at window x devicePixelRatio and scaled back here, so
    the host's one-pixel-per-CSS-pixel buffer lands on the real physical pixels.
@@ -86,41 +91,54 @@ export const CSS = `
    instead of sitting on top of the blocks it is talking about. */
 @media (max-width: 560px) { .undrawn-ui .pick-note { left: 16px; right: 16px; bottom: 12px; max-width: none; } }
 .undrawn-ui .guide { position: absolute; left: 24px; top: 24px; width: 244px; box-sizing: border-box; background: #F7F4EEe6; border: 1px solid #34435422; border-left: 3px solid var(--u-gold); border-radius: 4px; padding: var(--u-sp-3) var(--u-sp-4); backdrop-filter: blur(6px); }
-/* Reconstruction / walking feedback lives in the top-right of the 3D area,
-   clear of the tutorial, feedback and ending cards, and never in the dock. */
-.undrawn-ui .anim-status { position: absolute; right: 24px; top: 24px; display: flex; align-items: center; gap: var(--u-sp-2); padding: var(--u-sp-2) var(--u-sp-3); background: #F7F4EEe6; border: 1px solid #D8B17B66; border-radius: 3px; font-size: calc(11px * var(--u-font-scale, 1)); letter-spacing: var(--u-track-meta); color: var(--u-brown); backdrop-filter: blur(6px); }
+/* Keep the animation cue opposite the compass and out of the action bar. */
+.undrawn-ui .anim-status { position: absolute; left: 24px; top: 24px; max-width: calc(100% - 154px); box-sizing: border-box; display: flex; align-items: center; gap: var(--u-sp-2); padding: var(--u-sp-2) var(--u-sp-3); background: #F7F4EEe6; border: 1px solid #D8B17B66; border-radius: 3px; font-size: calc(11px * var(--u-font-scale, 1)); letter-spacing: var(--u-track-meta); color: var(--u-brown); backdrop-filter: blur(6px); }
 .undrawn-ui .anim-status[hidden] { display: none; }
-/* Live camera compass, drawn as a pocket astrolabe plate in the same warm
-   paper-and-ink language as the ATLAS sidebar. Sits under the transient anim
-   badge so the two never overlap; axis colours match the drawing that FIXES
-   each world axis (X=侧视紫, Y=俯视金, Z=主视蓝), teaching view<->axis at a glance. */
-.undrawn-ui .compass { position: absolute; right: 24px; top: 62px; width: 122px; box-sizing: border-box; padding: 9px 10px 7px; background: #F7F4EEe8; border: 1px solid #34435444; border-radius: 3px; box-shadow: inset 0 0 0 3px #F7F4EE, inset 0 0 0 4px #3443541f; backdrop-filter: blur(6px); pointer-events: none; color: var(--u-ink); }
-.undrawn-ui .compass-head { display: flex; justify-content: space-between; align-items: baseline; padding: 0 1px 5px; margin-bottom: 3px; border-bottom: 1px solid #3443541f; }
-.undrawn-ui .compass-heading { font-size: calc(11px * var(--u-font-scale, 1)); letter-spacing: var(--u-track-head); color: var(--u-soft); }
-.undrawn-ui .compass-head-en { font-size: calc(11px * var(--u-font-scale, 1)); letter-spacing: .12em; color: var(--u-faint); }
-.undrawn-ui .compass-svg { display: block; width: 100%; height: auto; margin: 0; }
-.undrawn-ui .compass-face { fill: #FFFFFFcc; stroke: #34435426; stroke-width: .5; }
-.undrawn-ui .compass-hatch { opacity: .5; }
-.undrawn-ui .compass-ring { fill: none; stroke: #3443544d; stroke-width: 1; }
-.undrawn-ui .compass-tick { stroke: #3443546b; stroke-width: .9; }
-.undrawn-ui .compass-dial { fill: #FBFAF6a8; stroke: #34435433; stroke-width: .8; }
-.undrawn-ui .compass-dial-inner { fill: none; stroke: #34435424; stroke-width: .6; stroke-dasharray: 1.5 2.2; }
-.undrawn-ui .compass-rose path { fill: #D8B17B6b; }
-.undrawn-ui .compass-rose .compass-rose-inner { fill: #34435414; }
-.undrawn-ui .compass-axis { stroke-width: 2.2; stroke-linecap: round; }
-.undrawn-ui .compass-label { font-size: calc(13px * var(--u-font-scale, 1)); font-weight: 700; text-anchor: middle; dominant-baseline: middle; }
-.undrawn-ui #compass-axis-x { stroke: #786E97; } .undrawn-ui #compass-label-x { fill: #786E97; }
-.undrawn-ui #compass-axis-y { stroke: #9C6A26; } .undrawn-ui #compass-label-y { fill: #9C6A26; }
-.undrawn-ui #compass-axis-z { stroke: #63809B; } .undrawn-ui #compass-label-z { fill: #63809B; }
-.undrawn-ui .compass-hub { fill: #344354; }
-.undrawn-ui .compass-hub-core { fill: #D8B17B; }
-.undrawn-ui .compass-foot { display: flex; align-items: center; gap: 5px; font-size: calc(11px * var(--u-font-scale, 1)); line-height: 1.3; color: var(--u-soft); white-space: nowrap; margin-top: 4px; padding: 5px 1px 0; border-top: 1px solid #3443541f; }
-.undrawn-ui .compass-dot { flex: 0 0 6px; width: 6px; height: 6px; border-radius: 50%; background: #9C6A26; box-shadow: 0 0 0 2px #9C6A2626; }
-.undrawn-ui .compass[data-view="S"] .compass-dot { background: #786E97; box-shadow: 0 0 0 2px #786E9726; }
-.undrawn-ui .compass[data-view="F"] .compass-dot { background: #63809B; box-shadow: 0 0 0 2px #63809B26; }
-.undrawn-ui .compass[data-tone="purple"] #compass-view { color: #786E97; font-weight: 600; }
-.undrawn-ui .compass[data-tone="gold"] #compass-view { color: #9C6A26; font-weight: 600; }
-.undrawn-ui .compass[data-tone="blue"] #compass-view { color: #63809B; font-weight: 600; }
+/* The dial is part of the board. Its centre is also a reset target, so
+   a player who zooms into an empty corner always has a way back. */
+.undrawn-ui .compass {
+  position: absolute; right: 24px; top: 24px; width: 88px; padding: 0; border: 0;
+  border-radius: 44px 44px 14px 14px; background: none; color: #FFF9EC;
+  font: inherit; pointer-events: auto; cursor: pointer; touch-action: manipulation;
+  --dial-blue: #B9DBFE; --dial-gold: #F8D58E; --dial-purple: #DDC9FF;
+}
+.undrawn-ui .compass-svg { display: block; width: 100%; height: auto; filter: drop-shadow(0 2px 3px #12243C26); }
+.undrawn-ui .compass-face { fill: #17263B8C; stroke: #F7EBD170; stroke-width: 1; }
+.undrawn-ui .compass-ring { fill: none; stroke: #FFF3DD45; stroke-width: .8; }
+.undrawn-ui .compass-tick { stroke: #FFF3DD59; stroke-width: .9; }
+.undrawn-ui .compass-tick.major { stroke: #FFF3DD96; stroke-width: 1.4; }
+.undrawn-ui .compass-dial { fill: none; stroke: #FDF5E936; stroke-width: .9; stroke-dasharray: 2 4; }
+.undrawn-ui .compass-axis { stroke-width: 2.4; stroke-linecap: round; }
+.undrawn-ui .compass-label {
+  font-size: 15px; font-weight: 700; text-anchor: middle; dominant-baseline: central;
+  paint-order: stroke fill; stroke: #26344D; stroke-width: 4px; stroke-linejoin: round;
+}
+.undrawn-ui #compass-axis-x { stroke: var(--dial-purple); } .undrawn-ui #compass-label-x { fill: var(--dial-purple); }
+.undrawn-ui #compass-axis-y { stroke: var(--dial-gold); } .undrawn-ui #compass-label-y { fill: var(--dial-gold); }
+.undrawn-ui #compass-axis-z { stroke: var(--dial-blue); } .undrawn-ui #compass-label-z { fill: var(--dial-blue); }
+.undrawn-ui .compass-hub { fill: #FFFAEE; }
+.undrawn-ui .compass-hub-core { fill: #192A44; }
+.undrawn-ui .compass-foot {
+  display: inline-grid; place-items: center; margin-top: 4px; padding: 2px 8px; border-radius: 12px;
+  font-size: calc(12px * var(--u-font-scale, 1)); line-height: 1.4; font-weight: 550;
+  color: #FFF9EC; background: #13213799; white-space: nowrap;
+}
+.undrawn-ui .compass-reset { display: none; align-items: center; gap: 4px; }
+.undrawn-ui .compass-reset .mark { width: 13px; height: 13px; }
+.undrawn-ui .compass:is([data-adjusted], :focus-visible) .compass-reset { display: inline-flex; }
+.undrawn-ui .compass:is([data-adjusted], :focus-visible) #compass-view { display: none; }
+.undrawn-ui #world-area:active .compass:not(:active) #compass-view { display: inline; }
+.undrawn-ui #world-area:active .compass:not(:active) .compass-reset { display: none; }
+.undrawn-ui .compass:is([data-adjusted], :focus-visible) .compass-foot { background: #142338CB; color: #FFE4AD; }
+@media (hover: hover) {
+  .undrawn-ui .compass:hover .compass-face { fill: #15263CE0; stroke: #F2CD87; }
+  .undrawn-ui .compass:hover .compass-reset { display: inline-flex; }
+  .undrawn-ui .compass:hover #compass-view { display: none; }
+}
+@media (max-width: 1080px), (max-height: 600px) {
+  .undrawn-ui .compass { right: 14px; top: 14px; width: 72px; }
+  .undrawn-ui .compass-tick:not(.major) { display: none; }
+}
 .undrawn-ui .anim-pulse { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: var(--u-amber); animation: undrawn-pulse 1s ease-in-out infinite; }
 @keyframes undrawn-pulse { 0%, 100% { opacity: .35; transform: scale(.8); } 50% { opacity: 1; transform: scale(1.15); } }
 .undrawn-ui #progress.walking .resident-dot { animation: undrawn-walk .9s ease-in-out infinite; }
@@ -142,7 +160,7 @@ export const CSS = `
 .undrawn-ui .coach[hidden] { display: none; }
 .undrawn-ui .world-expand { display: none; }
 .undrawn-ui .coach-ring { position: absolute; box-sizing: border-box; border: 2px solid var(--u-amber); border-radius: 6px; box-shadow: 0 0 0 4px #BA751724; animation: coach-pulse 1.8s ease-in-out infinite; }
-.undrawn-ui .coach-tip { position: absolute; display: flex; align-items: baseline; gap: 6px; max-width: min(360px, 78vw); box-sizing: border-box; padding: 6px 10px; background: #16293Bf2; color: #FFFDF6; border-radius: 4px; font-size: calc(12px * var(--u-font-scale, 1)); line-height: 1.5; box-shadow: 0 8px 20px #070B1438; }
+.undrawn-ui .coach-tip { position: absolute; width: max-content; display: flex; align-items: center; gap: 6px; max-width: min(360px, 78vw); box-sizing: border-box; padding: 6px 10px; background: #16293Bf2; color: #FFFDF6; border-radius: 4px; font-size: calc(12px * var(--u-font-scale, 1)); line-height: 1.5; box-shadow: 0 8px 20px #070B1438; }
 /* The pointer is drawn from the tip's own colour, so it needs no border and no
    extra element; --tip-arrow / --tip-arrow-y are measured in renderCoach()
    against the ring, on the edge that faces it. */
@@ -154,7 +172,7 @@ export const CSS = `
 .undrawn-ui .coach-step { flex: 0 0 auto; font-size: calc(11px * var(--u-font-scale, 1)); letter-spacing: .06em; color: #D8B17B; font-variant-numeric: tabular-nums; }
 /* The one interactive part: the tip itself stays click-through so it can never
    swallow the click it asks for, and the dismissal is a real button. */
-.undrawn-ui .coach-skip { flex: 0 0 auto; min-height: 32px; margin: -5px 0 -5px 2px; padding: 0 3px; background: none; border: 0; font: inherit; font-size: calc(11px * var(--u-font-scale, 1)); color: #D8B17B; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; pointer-events: auto; }
+.undrawn-ui .coach-skip { flex: 0 0 auto; min-height: 36px; margin: -5px 0 -5px 2px; padding: 0 3px; background: none; border: 0; font: inherit; font-size: calc(11px * var(--u-font-scale, 1)); color: #D8B17B; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; pointer-events: auto; }
 .undrawn-ui .coach-skip:hover { color: #FFFDF6; }
 @keyframes coach-pulse { 0%, 100% { box-shadow: 0 0 0 3px #BA751724; } 50% { box-shadow: 0 0 0 8px #BA751712; } }
 /* Dynamic feedback floats over the scene so the dock height stays constant. */
@@ -196,12 +214,8 @@ export const CSS = `
 
   /* Leave the narrow mobile strip free for feedback and block coordinates. */
   .undrawn-ui .guide, .undrawn-ui .world-info { display: none; }
-  /* The compass stays (it is the only view-orientation cue) but shrinks and
-     tucks under the animation status so the narrow strip keeps its blocks. */
-  .undrawn-ui .compass { right: 12px; top: 56px; width: 96px; padding: 6px 7px 5px; }
-  .undrawn-ui .compass-head { padding-bottom: 3px; margin-bottom: 2px; }
-  .undrawn-ui .compass-tick:not(.major), .undrawn-ui .compass-rose-inner, .undrawn-ui .compass-dial-inner { display: none; }
-  .undrawn-ui .compass-foot { font-size: calc(11px * var(--u-font-scale, 1)); gap: 3px; margin-top: 2px; padding-top: 3px; }
+  .undrawn-ui .compass { right: 12px; top: 12px; width: 68px; }
+
 }
 
 
@@ -310,6 +324,7 @@ export const CSS = `
 @keyframes undrawn-hint { 0%, 100% { outline-offset: 2px; } 50% { outline-offset: 4px; } }
 @media (prefers-reduced-motion: reduce) { .undrawn-ui .pixel[data-hint] { animation: none; } }
 .undrawn-ui .pixel.editable:disabled { cursor: default; }
+.undrawn-ui .pixel.editable { touch-action: manipulation; }
 .undrawn-ui .pixel.editable[data-conflict] { border: 2px solid #A52C42; }
 .undrawn-ui .pixel.editable[data-conflict]::after {
   content: '!'; top: 50%; left: 50%; transform: translate(-50%, -50%);
@@ -383,117 +398,145 @@ export const CSS = `
 .undrawn-ui .phase-row code { font-family: ui-monospace, Menlo, monospace; font-size: calc(11px * var(--u-font-scale, 1)); color: var(--u-brown); }
 .undrawn-ui .phase-row b { font-weight: 500; font-size: calc(11px * var(--u-font-scale, 1)); color: var(--u-faint); white-space: nowrap; }
 .undrawn-ui .phase-note { margin-top: 7px; padding-top: 5px; border-top: 1px solid #34435414; font-size: calc(11px * var(--u-font-scale, 1)); line-height: var(--u-lead-dense); color: var(--u-soft); text-wrap: balance; }
-/* Full rule sheet: reachable from the level header at EVERY level/viewport. */
-/* A POPOVER, not a full-height panel: height comes from its content, and
-   alignCanvas() caps it with a measured max-height so it scrolls only when
-   the sidebar is genuinely too short. The old fixed bottom offset stretched
-   the sheet to the dock on every viewport and left a large blank lower half. */
-.undrawn-ui .rule-detail { position: absolute; left: 10px; right: 10px; top: 10px; bottom: auto; z-index: 20; box-sizing: border-box; overflow-y: auto; padding: var(--u-sp-3) var(--u-sp-4); background: var(--u-paper); border: 1px solid #34435433; border-left: 3px solid var(--u-gold); border-radius: 4px; box-shadow: 0 12px 32px #34435424; }
-.undrawn-ui .rule-detail[hidden] { display: none; }
-/* Only one source of rules on screen at a time: hide the plate and the two
-   floating helper cards while the full sheet is open. visibility keeps their
-   measured boxes so reopening cannot shift the density tiers. */
-.undrawn-ui[data-detail="open"] .rail-note,
-.undrawn-ui[data-detail="open"] .rule-inboard,
-.undrawn-ui[data-detail="open"] .phase-hint { visibility: hidden; }
-.undrawn-ui .rule-detail-head { position: sticky; top: calc(-1 * var(--u-sp-3)); z-index: 1; background: var(--u-paper); padding-block: 5px; border-bottom: 1px solid #3443541f; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: calc(11px * var(--u-font-scale, 1)); letter-spacing: var(--u-track-head); color: var(--u-faint); }
-.undrawn-ui .rule-detail-head em { font-style: normal; letter-spacing: var(--u-track-meta); color: var(--u-brown); }
-.undrawn-ui .rule-detail-head button { flex: 0 0 auto; min-height: 32px; border: 1px solid #34435433; background: #FFFFFFb8; color: var(--u-muted); border-radius: 3px; padding: 3px 8px; font-size: calc(11px * var(--u-font-scale, 1)); cursor: pointer; }
-.undrawn-ui .detail-formula { margin-top: var(--u-sp-3); font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; font-size: calc(13px * var(--u-font-scale, 1)); line-height: var(--u-lead-body); color: var(--u-ink); white-space: nowrap; }
-.undrawn-ui .detail-note { margin-top: var(--u-sp-2); font-size: calc(11px * var(--u-font-scale, 1)); line-height: var(--u-lead-body); color: var(--u-soft); text-wrap: pretty; }
-/* Section separators share ONE rhythm: 16px above, 12px of padding under the
-   rule, 8px before the content. Previously 16/10/8 and 14/10 mixed two
-   different scales inside the same sheet. */
-.undrawn-ui .detail-section { margin: var(--u-sp-4) 0 var(--u-sp-2); padding-top: var(--u-sp-3); border-top: 1px solid #34435414; font-size: calc(11px * var(--u-font-scale, 1)); letter-spacing: var(--u-track-head); color: var(--u-faint); }
-.undrawn-ui .detail-legend { display: grid; grid-template-columns: 1fr 1fr; gap: var(--u-sp-2) 10px; font-size: calc(11px * var(--u-font-scale, 1)); color: var(--u-muted); }
-.undrawn-ui .detail-legend span { display: inline-flex; align-items: center; gap: 6px; }
-.undrawn-ui .detail-goal { font-size: calc(12px * var(--u-font-scale, 1)); font-weight: 600; color: var(--u-ink); text-wrap: balance; }
-.undrawn-ui .detail-facts { margin-top: var(--u-sp-2); font-size: calc(11px * var(--u-font-scale, 1)); color: var(--u-faint); }
-.undrawn-ui .detail-points { margin: var(--u-sp-3) 0 0; padding-left: 16px; font-size: calc(11px * var(--u-font-scale, 1)); line-height: var(--u-lead-airy); color: var(--u-muted); }
-.undrawn-ui .detail-points li:last-child { color: var(--u-brown); }
-.undrawn-ui .detail-foot { margin-top: var(--u-sp-4); padding-top: var(--u-sp-3); border-top: 1px solid #34435414; font-size: calc(11px * var(--u-font-scale, 1)); line-height: var(--u-lead-body); color: var(--u-faint); }
-/* Collapsed by default so the rule sheet keeps its measured height at every
-   viewport; one click exposes the phase table at densities with no inboard. */
-.undrawn-ui .phase-detail { margin-top: var(--u-sp-3); font-size: calc(11px * var(--u-font-scale, 1)); color: var(--u-muted); }
-.undrawn-ui .phase-detail[hidden] { display: none; }
-.undrawn-ui .phase-detail summary { cursor: pointer; font-size: calc(11px * var(--u-font-scale, 1)); letter-spacing: var(--u-track-label); color: var(--u-brown); }
-.undrawn-ui .phase-detail .phase-row { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; border-bottom: 1px solid #34435414; }
-.undrawn-ui .phase-detail .phase-row code { font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; font-size: calc(11px * var(--u-font-scale, 1)); }
-.undrawn-ui .phase-detail .phase-row b { font-weight: 600; color: var(--u-ink); }
-.undrawn-ui .phase-note-inline { margin-top: 8px; font-size: calc(11px * var(--u-font-scale, 1)); color: var(--u-faint); }
-.undrawn-ui .shortcut-detail { margin-top: 10px; font-size: calc(11px * var(--u-font-scale, 1)); line-height: var(--u-lead-airy); color: var(--u-muted); }
-.undrawn-ui .shortcut-detail summary { cursor: pointer; font-size: calc(11px * var(--u-font-scale, 1)); letter-spacing: var(--u-track-label); color: var(--u-brown); }
-.undrawn-ui .shortcut-detail > div { display: grid; grid-template-columns: 2em 1fr; gap: 10px; margin-top: 6px; }
-.undrawn-ui .shortcut-detail strong { font-weight: 600; color: var(--u-ink); }
-.undrawn-ui .guide-intro { margin: 8px 0 0; font-size: calc(11px * var(--u-font-scale, 1)); line-height: var(--u-lead-body); color: var(--u-brown); text-wrap: balance; }
-/* The closing line floats over the 3D scene: it must never grow the fixed dock
-   and must stay readable even when a large level leaves the rule plate no room. */
-.undrawn-ui .ending { display: none; }
-.undrawn-ui .ending.show { display: block; position: absolute; left: 24px; bottom: 100px; width: 272px; box-sizing: border-box; padding: var(--u-sp-3); background: #F7F4EEe6; border-left: 3px solid var(--u-gold); border-radius: 3px; font-size: calc(12px * var(--u-font-scale, 1)); line-height: var(--u-lead-body); color: var(--u-ink); backdrop-filter: blur(6px); }
-/* A solved level swaps the teaching plate for a closing plate. It consumes
-   the whole leftover area (flex:1) instead of floating one small card in the
-   middle of a blank half. Three density tiers keep it readable even when a
-   large level leaves only a sliver of rail height. The lyrical ending stays in
-   the 3D overlay, so the rail carries facts and navigation, never a repeat. */
-.undrawn-ui .clear-card { display: none; }
-.undrawn-ui .rail-note:not([data-mode="rule"]) .rule,
-.undrawn-ui .rail-note:not([data-mode="rule"]) .rule-chip { display: none; }
-.undrawn-ui .rail-note:not([data-mode="rule"]) .clear-card {
-  display: flex; flex: 1 1 auto; min-height: 0; flex-direction: column; justify-content: space-between;
-  box-sizing: border-box; margin: 12px 14px; padding: 16px 18px; overflow: hidden;
-  background: #FFFFFFc4; border: 1px solid #D8B17B55; border-left: 3px solid var(--u-gold); border-radius: 4px;
+/* A single reading surface fills the editor, so the player can compare
+   the scene with the instructions without exposing live buttons beneath. */
+.undrawn-ui .rule-detail {
+  position: absolute; inset: 0; z-index: 20; container: rules / inline-size;
+  box-sizing: border-box; overflow: auto; overscroll-behavior: contain;
+  padding: 0 clamp(16px, 2vw, 30px) max(20px, env(safe-area-inset-bottom));
+  background: var(--u-paper); color: var(--u-ink); font-size: calc(14px * var(--u-font-scale));
+  line-height: 1.6; scroll-padding-block: 68px 14px;
+  scrollbar-width: thin; scrollbar-color: #41576A4D transparent;
 }
-.undrawn-ui .clear-head { display: flex; justify-content: space-between; align-items: baseline; }
-.undrawn-ui .clear-title { font-size: calc(11px * var(--u-font-scale, 1)); letter-spacing: var(--u-track-head); color: var(--u-amber-ink); }
-.undrawn-ui .clear-tag { font-size: calc(11px * var(--u-font-scale, 1)); letter-spacing: var(--u-track-label); color: var(--u-amber-ink); }
-.undrawn-ui .clear-summary { display: none; font-size: calc(11px * var(--u-font-scale, 1)); line-height: var(--u-lead-body); color: var(--u-brown); letter-spacing: var(--u-track-meta); }
-/* The compact tier's record is four labelled cells: a result the eye can scan,
-   not a log line joined by dots. The tone carries the one judgement in it —
-   amber when the page was solved at par, brown when it was not. */
-.undrawn-ui .rail-note:is([data-mode="compact"],[data-mode="full"]) .clear-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
-.undrawn-ui .clear-metric-cell { display: flex; flex-direction: column; gap: 1px; min-width: 0; padding: 5px 7px; background: #D8B17B14; border-radius: 3px; }
-.undrawn-ui .clear-metric-cell span { font-size: calc(11px * var(--u-font-scale, 1)); letter-spacing: var(--u-track-label); color: var(--u-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.undrawn-ui .clear-metric-cell strong { font-size: calc(13px * var(--u-font-scale, 1)); font-weight: 600; line-height: 1.2; color: var(--u-ink); white-space: nowrap; }
-.undrawn-ui .clear-metric-cell[data-tone="best"] strong { color: var(--u-amber-ink); }
-.undrawn-ui .clear-metric-cell[data-tone="over"] strong { color: var(--u-brown); }
-/* The middle of the closing plate shows the player's actual result: a sealed,
-   read-only snapshot of the three drawings and the voxel count their
-   intersection produced. Without it a full-height plate is just a white void. */
-.undrawn-ui .clear-foot { padding-top: 12px; border-top: 1px solid #34435414; }
-/* The par badge lives in the header: a whole extra line in the foot used to
-   push "下一关" below the card's clipped bottom edge. */
-.undrawn-ui .clear-par { font-size: calc(11px * var(--u-font-scale, 1)); letter-spacing: var(--u-track-label); color: var(--u-amber-ink); white-space: nowrap; }
-.undrawn-ui .clear-par[data-par="over"] { color: var(--u-soft); }
-.undrawn-ui .clear-metric i { font-style: normal; color: var(--u-brown); }
-.undrawn-ui .clear-goal { font-size: calc(11px * var(--u-font-scale, 1)); line-height: var(--u-lead-body); color: var(--u-muted); }
-.undrawn-ui .clear-next { margin-top: 7px; font-size: calc(12px * var(--u-font-scale, 1)); font-weight: 600; color: var(--u-amber-ink); }
-/* One secondary action, and only while it is worth acting on: today's page
-   while it is still waiting, otherwise a second attempt at the page just
-   cleared. A dashed outline keeps it visibly below the primary line. */
-.undrawn-ui .clear-hook { display: inline-block; margin-top: 6px; border: 1px dashed #D8B17B88; background: #D8B17B14; color: var(--u-amber-ink); border-radius: 3px; padding: 3px 9px; font-size: calc(11px * var(--u-font-scale, 1)); letter-spacing: var(--u-track-meta); cursor: pointer; }
-.undrawn-ui .clear-hook:hover { background: #D8B17B2e; }
-.undrawn-ui .clear-hook[hidden] { display: none; }
-.undrawn-ui .clear-share { display: inline-block; margin-top: 6px; margin-left: 6px; border: 1px solid #34435444; background: #FFFFFFb8; color: var(--u-muted); border-radius: 3px; padding: 3px 9px; font-size: calc(11px * var(--u-font-scale, 1)); letter-spacing: var(--u-track-meta); cursor: pointer; }
-.undrawn-ui .clear-share:hover { border-color: var(--u-amber); color: var(--u-amber-ink); }
-.undrawn-ui .clear-share[hidden] { display: none; }
-.undrawn-ui #clear-card[data-fit="slim"] .clear-share { margin-top: 3px; padding: 2px 7px; }
-.undrawn-ui #clear-card[data-fit="slim"] .clear-hook { margin-top: 3px; padding: 2px 7px; }
-.undrawn-ui .clear-mini { display: none; font-size: calc(11px * var(--u-font-scale, 1)); line-height: var(--u-lead-dense); color: var(--u-brown); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.undrawn-ui .rail-note[data-mode="compact"] .clear-card { margin: 8px 10px; padding: 10px 12px; }
-.undrawn-ui .rail-note[data-mode="compact"] .clear-foot { padding-top: 0; border-top: 0; }
-.undrawn-ui #clear-card[data-fit="slim"] { margin: 3px 8px; padding: 4px 10px; }
-.undrawn-ui #clear-card[data-fit="slim"] .clear-body { display: none; }
-.undrawn-ui #clear-card[data-fit="slim"] .clear-next { margin-top: 2px; }
-.undrawn-ui #clear-card[data-fit="slim"] .clear-summary { gap: 4px; margin-top: 4px; }
-.undrawn-ui #clear-card[data-fit="slim"] .clear-metric-cell { padding: 3px 6px; }
-.undrawn-ui .rail-note[data-mode="mini"] { background: #D8B17B1a; border-top-color: #D8B17B55; }
-.undrawn-ui .rail-note[data-mode="mini"] .clear-card { margin: 3px 6px; padding: 3px 9px; justify-content: center; background: transparent; border-color: #D8B17B33; }
-.undrawn-ui .rail-note[data-mode="mini"] .clear-head,
-.undrawn-ui .rail-note[data-mode="mini"] .clear-body,
-.undrawn-ui .rail-note[data-mode="mini"] .clear-summary,
-.undrawn-ui .rail-note[data-mode="mini"] .clear-ledger,
-.undrawn-ui .rail-note[data-mode="mini"] .clear-foot { display: none; }
-.undrawn-ui .rail-note[data-mode="mini"] .clear-mini { display: block; }
+.undrawn-ui .rule-detail[hidden], .undrawn-ui .phase-detail[hidden] { display: none; }
+.undrawn-ui[data-detail="open"] #world-expand { visibility: hidden; }
+.undrawn-ui .rule-detail-head {
+  position: sticky; top: 0; z-index: 1; background: var(--u-paper); padding-block: 6px;
+  border-bottom: 1px solid #34435426; display: flex; align-items: center; gap: 10px;
+  justify-content: space-between; font-size: .94em; color: var(--u-muted);
+}
+.undrawn-ui #detail-badge { text-align: right; text-wrap: balance; }
+.undrawn-ui #rule-detail-close {
+  flex: none; display: inline-flex; gap: 4px; align-items: center;
+  min-height: 44px; border: 0; border-radius: 8px; background: transparent;
+  margin-left: -6px; padding: 4px 8px; color: var(--u-deep); font: inherit; font-weight: 600; cursor: pointer;
+}
+.undrawn-ui #rule-detail-close:hover, .undrawn-ui .rule-detail summary:hover { background-color: #192F4110; }
+.undrawn-ui .detail-goal { margin: 17px 0 4px; font-size: 1.28em; line-height: 1.4; color: var(--u-deep); }
+.undrawn-ui .detail-facts { font-size: .94em; color: var(--u-muted); font-variant-numeric: tabular-nums; }
+.undrawn-ui .detail-points { margin: 12px 0; padding-left: 18px; text-wrap: pretty; }
+.undrawn-ui .detail-points li + li { margin-top: 5px; }
+.undrawn-ui .detail-points li::marker { color: var(--u-amber); }
+.undrawn-ui .rule-detail h3 { font-size: 1.05em; color: var(--u-deep); margin: 16px 0 6px; }
+.undrawn-ui .rule-detail p { margin: 6px 0 12px; text-wrap: pretty; }
+.undrawn-ui .rule-example { margin: 16px 0; padding: 0 0 16px; border-block: 1px solid #34435422; }
+.undrawn-ui .demo-row {
+  display: grid; grid-template-columns: repeat(3, 1fr) 18px 1fr; align-items: center;
+  gap: 7px; margin-block: 14px; font-size: .94em; text-align: center;
+}
+.undrawn-ui .demo-row button, .undrawn-ui #demo-result {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 6px; padding: 8px 0; color: var(--u-ink); font: inherit; font-weight: 500; line-height: 1.4;
+}
+.undrawn-ui .demo-row button { border: 1px solid #34435430; background: #FFFDF9; border-radius: 9px; cursor: pointer; }
+.undrawn-ui .demo-row button:hover { border-color: var(--u-muted); }
+.undrawn-ui .demo-row button i {
+  display: grid; place-items: center; box-sizing: border-box; height: 28px; width: 28px;
+  background: var(--accent); color: #192F41; border: 1px solid var(--accent-ink); border-radius: 4px;
+}
+.undrawn-ui .demo-row button[aria-pressed="false"] i { background: none; border: 2px dashed var(--accent-ink); }
+.undrawn-ui .demo-row button[aria-pressed="false"] i svg { display: none; }
+.undrawn-ui .demo-row > .mark { color: var(--u-muted); }
+.undrawn-ui #demo-result { color: #1D666B; font-weight: 600; }
+.undrawn-ui #demo-result[data-off] { color: var(--u-muted); }
+.undrawn-ui #demo-result svg { width: 28px; height: 28px; }
+.undrawn-ui #demo-result .demo-gap { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-dasharray: 3 2; }
+.undrawn-ui #demo-result:not([data-off]) .demo-gap, .undrawn-ui #demo-result[data-off] path:not(.demo-gap) { display: none; }
+.undrawn-ui .detail-formula {
+  font: .89em/1.5 ui-monospace, "SFMono-Regular", Menlo, monospace; color: var(--u-muted); text-align: center;
+}
+.undrawn-ui .detail-formula span { display: inline-block; }
+.undrawn-ui .detail-legend { display: grid; gap: 7px 10px; font-size: .94em; color: var(--u-muted); }
+.undrawn-ui .detail-legend span { display: inline-flex; align-items: center; gap: 7px; }
+.undrawn-ui .detail-legend .swatch { flex: none; width: 15px; height: 15px; }
+.undrawn-ui .detail-legend .sw-dynamic { background: #FFFDF9; border: 2px dashed var(--u-amber); }
+.undrawn-ui .detail-legend .sw-resident { background: #A05F17; border: 0; clip-path: polygon(50% 0,64% 36%,100% 50%,64% 64%,50% 100%,36% 64%,0 50%,36% 36%); }
+.undrawn-ui .rule-detail .detail-foot { color: var(--u-brown); margin-block: 12px 16px; }
+.undrawn-ui .rule-detail details { border-top: 1px solid #34435422; }
+.undrawn-ui .rule-detail summary {
+  cursor: pointer; padding-block: 10px; min-height: 44px; box-sizing: border-box;
+  color: var(--u-deep); font-weight: 600;
+}
+.undrawn-ui .phase-detail .phase-row { padding: 4px 0; }
+.undrawn-ui .phase-detail .phase-row :is(b, code) { font-size: .95em; color: var(--u-ink); }
+.undrawn-ui .phase-note-inline { font-size: .93em; margin-top: 7px; color: var(--u-brown); }
+.undrawn-ui .shortcut-detail > div { display: grid; grid-template-columns: 2em 1fr; gap: 10px; margin-top: 8px; }
+.undrawn-ui .shortcut-detail strong { font-weight: 600; color: var(--u-ink); }
+@container rules (min-width: 364px) {
+  .undrawn-ui .detail-legend { grid-template-columns: 1fr 1fr; }
+}
+@container rules (max-width: 353px) {
+  .undrawn-ui .demo-row { gap: 4px; }
+  .undrawn-ui .rule-detail-head { padding-block: 2px; }
+}
+@media (max-width: 560px) {
+  .undrawn-ui[data-detail="open"] { grid-template-rows: clamp(116px, 26%, 240px) minmax(0, 1fr); }
+  .undrawn-ui[data-detail="open"] #world-area > * { visibility: hidden; }
+}
+@media (max-width: 560px), (max-height: 560px) {
+  .undrawn-ui .rule-detail { font-size: calc(13px * var(--u-font-scale)); }
+  .undrawn-ui .detail-goal { margin-top: 12px; }
+}
+.undrawn-ui .guide-intro { margin: 8px 0 0; font-size: calc(11px * var(--u-font-scale, 1)); line-height: var(--u-lead-body); color: var(--u-brown); text-wrap: balance; }
+/* The closing line stays in the result when there is space. */
+.undrawn-ui .ending { display: none; }
+
+/* The available space belongs to the rail, not the viewport. Keep the
+   result and the single optional button even beside a tall drawing. */
+.undrawn-ui .rail-note[data-mode="result"] {
+  container: result / size; flex: 1 0 68px; min-height: 68px;
+  justify-content: center; overflow: visible; border: 0;
+}
+.undrawn-ui .clear-card { display: none; }
+.undrawn-ui .rail-note[data-mode="result"] .clear-card {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+  gap: 3px 8px; box-sizing: border-box; padding: 6px 10px; flex: none;
+  border-radius: 12px; background: #F2EADA; color: var(--u-ink);
+  font-size: calc(12px * var(--u-font-scale, 1)); line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+.undrawn-ui .clear-head { display: flex; align-items: center; gap: 8px; }
+.undrawn-ui .clear-title { display: none; }
+.undrawn-ui .clear-par { font-size: 1.15em; font-weight: 700; color: var(--u-amber-ink); }
+.undrawn-ui .clear-par[data-par="over"] { color: var(--u-ink); }
+.undrawn-ui .clear-summary { grid-column: 1; color: var(--u-brown); text-wrap: pretty; }
+.undrawn-ui .clear-foot { grid-area: 1 / 2 / 3; display: flex; align-items: center; gap: 10px; }
+.undrawn-ui .clear-next { display: none; color: var(--u-muted); overflow-wrap: anywhere; }
+.undrawn-ui .clear-foot button {
+  flex: none; padding: 0 11px; min-height: 40px; white-space: nowrap; font: inherit;
+  font-weight: 600; color: var(--u-amber-ink); background: #FFFDF7;
+  border: 1px solid #CBAE82; border-radius: 8px; cursor: pointer;
+}
+.undrawn-ui .clear-foot button:hover { background: #FBE6BD; border-color: #AB7831; }
+@container result (min-height: 94px) {
+  .undrawn-ui .rail-note[data-mode="result"] .clear-card { padding: 10px 12px; gap: 6px 12px; }
+  .undrawn-ui .clear-title { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; }
+  .undrawn-ui .clear-title .mark { color: var(--u-amber-ink); }
+}
+@container result (min-height: 138px) {
+  .undrawn-ui .rail-note[data-mode="result"] .clear-card { display: flex; flex-direction: column; align-items: stretch; gap: 5px; padding: 12px 14px; }
+  .undrawn-ui .clear-head { justify-content: space-between; font-size: 1.12em; }
+  .undrawn-ui .clear-title { gap: 7px; }
+  .undrawn-ui .clear-foot { margin-top: 4px; padding-top: 8px; border-top: 1px solid #D8C8A7; }
+  .undrawn-ui .clear-next { display: block; flex: 1; line-height: 1.4; text-wrap: balance; }
+}
+@container result (min-height: 168px) and (min-width: 302px) {
+  .undrawn-ui .ending.show { display: block; color: #475D6F; text-wrap: pretty; overflow-wrap: anywhere; }
+}
+@container result (min-height: 188px) and (min-width: 342px) {
+  .undrawn-ui .rail-note[data-mode="result"] .clear-card { padding: 16px 18px; gap: 8px; font-size: calc(13px * var(--u-font-scale, 1)); }
+  .undrawn-ui .clear-foot { padding-top: 12px; }
+}
 /* Empty readouts must not reserve vertical space in the fixed dock. */
 .undrawn-ui .conflict:empty, .undrawn-ui .hint:empty { display: none; }
 @media (max-height: 700px) {
@@ -524,24 +567,13 @@ export const CSS = `
   .undrawn-ui .rail-note { justify-content: safe center; }
   .undrawn-ui .rule-title { margin-bottom: 5px; }
   .undrawn-ui .formula { font-size: calc(11px * var(--u-font-scale, 1)); }
-  /* Short viewports used to hide the legend and the explanation outright on
-     EVERY level. Density tiers now handle the space without deleting rules. */
-  .undrawn-ui .detail-formula { font-size: calc(11px * var(--u-font-scale, 1)); }
-  .undrawn-ui .rule-detail { padding: var(--u-sp-2) var(--u-sp-3); }
-  .undrawn-ui .rule-detail-head { top: calc(-1 * var(--u-sp-2)); }
-  /* At 500px tall the content-height sheet has ~389px of ceiling. Tighten the
-     two section separators and the footer so L03's three rules still fit on
-     ONE screen instead of forcing a 17px internal scroll. */
-  .undrawn-ui .detail-section { margin: var(--u-sp-3) 0 var(--u-sp-1); padding-top: var(--u-sp-2); }
-  .undrawn-ui .detail-foot { margin-top: var(--u-sp-3); padding-top: var(--u-sp-2); }
-  .undrawn-ui .detail-formula { margin-top: var(--u-sp-2); }
-  .undrawn-ui .ending.show { left: 14px; bottom: 66px; width: 240px; padding: 7px 10px; font-size: calc(11px * var(--u-font-scale, 1)); }
+
   .undrawn-ui .feedback { left: 14px; bottom: 66px; width: 240px; padding: 6px 9px; }
   .undrawn-ui .feedback[data-conflict="true"],
   .undrawn-ui .feedback[data-stuck="true"] { top: 12px; left: 14px; bottom: auto; width: 260px; }
   .undrawn-ui .feedback[data-stuck="true"] { width: 286px; }
   .undrawn-ui .guide { top: 12px; left: 14px; width: 214px; padding: 8px 10px; }
-  .undrawn-ui .anim-status { top: 12px; right: 14px; padding: 5px 8px; font-size: calc(11px * var(--u-font-scale, 1)); }
+  .undrawn-ui .anim-status { top: 12px; left: 14px; max-width: calc(100% - 110px); padding: 5px 8px; font-size: calc(11px * var(--u-font-scale, 1)); }
   .undrawn-ui .guide li { font-size: calc(11px * var(--u-font-scale, 1)); line-height: var(--u-lead-body); }
   .undrawn-ui .world-info, .undrawn-ui .pick-note { left: 14px; bottom: 12px; }
 }
@@ -670,14 +702,10 @@ export const CSS = `
    The rail-note selectors here are more specific than the density tiers so
    the tighter rhythm applies to full AND compact/tight/mini plates. */
 @media (max-width: 560px) {
-  .undrawn-ui .formula, .undrawn-ui .detail-formula { white-space: normal; overflow-wrap: normal; font-size: calc(11px * var(--u-font-scale, 1)); }
+  .undrawn-ui .formula { white-space: normal; overflow-wrap: normal; font-size: calc(11px * var(--u-font-scale, 1)); }
   /* A phone card is ~300px wide: three columns would clip "04 未绘之物 ✓". */
   .undrawn-ui .menu-level-list { grid-template-columns: 1fr 1fr; }
   .undrawn-ui .menu-stats { grid-template-columns: 1fr; }
-  /* Two 95px columns turned every legend entry into two lines. One column
-     costs four rows in a scrollable sheet and reads as a list again. */
-  .undrawn-ui .detail-legend { grid-template-columns: 1fr; }
-  .undrawn-ui .detail-legend span { white-space: nowrap; }
   /* The toast's own base rule sits later in the sheet, so this override has to
      live here or it loses on equal specificity: with the desktop 40% cap the
      223px strip squeezed "第 03 关 · 未绘之物" into three centred lines. */
@@ -782,14 +810,11 @@ export const CSS = `
 }
 /* Three layers of shadow instead of one: contact, ambient and an engraved
    top highlight. The same recipe scales from the small HUD cards to the menu. */
-.undrawn-ui :is(.guide, .anim-status, .feedback, .ending.show, .rule, .clear-card) {
+.undrawn-ui :is(.guide, .anim-status, .feedback, .rule) {
   box-shadow: 0 1px 2px #3443540f, 0 8px 22px #34435414, inset 0 1px 0 #FFFFFFd9;
 }
 .undrawn-ui :is(.rule-inboard, .phase-hint) {
   box-shadow: 0 2px 6px #34435414, 0 10px 26px #3443541f, inset 0 1px 0 #FFFFFFe6;
-}
-.undrawn-ui .rule-detail {
-  box-shadow: 0 2px 4px #34435412, 0 16px 42px #3443542e, inset 0 1px 0 #FFFFFFe6;
 }
 .undrawn-ui .menu-card, .undrawn-ui .ending-card {
   position: relative;
@@ -816,7 +841,7 @@ export const CSS = `
   background: linear-gradient(90deg, var(--u-gold), #D8B17B00);
 }
 /* Section rules fade out instead of ending in a hard grey full-width stroke. */
-.undrawn-ui :is(.detail-section, .detail-foot, .rule-goal, .clear-ledger, .clear-foot, .menu-settings) {
+.undrawn-ui :is(.rule-goal, .clear-foot, .menu-settings) {
   border-image: linear-gradient(90deg, #D8B17B80, #3443541f 42%, #34435400 100%) 1;
 }
 .undrawn-ui .rule-title { position: relative; }
@@ -855,14 +880,6 @@ export const CSS = `
 }
 .undrawn-ui :is(.brand-en, .brand-cn, .brand-tag, .menu-brand,
   .ending-kicker, .ending-title) { font-family: var(--u-serif); }
-/* The closing plate earns a hairline at its top edge: with the gold left
-   border it reads as a mounted print rather than a plain white box. */
-.undrawn-ui .clear-card { position: relative; }
-.undrawn-ui .clear-card::before {
-  content: ''; position: absolute; left: 0; right: 0; top: 0; height: 1px;
-  background: linear-gradient(90deg, var(--u-gold), #D8B17B55 38%, #D8B17B00 100%);
-  pointer-events: none;
-}
 /* Small viewports keep the content rules: no extra eyebrow, no seal, no view
    finder competing with the 223px 3D strip. */
 @media (max-width: 560px) {
@@ -967,13 +984,6 @@ export const CSS = `
    820px tablet has no height reason to shrink it yet still needs the room. */
 @media (min-width: 561px) and (max-width: 900px) {
   .undrawn-ui .formula { font-size: calc(11px * var(--u-font-scale, 1)); }
-  /* At these widths the rail takes ~53% of the window, leaving the 3D strip
-     under ~440px. The full-size compass (122px) plus the guide (214px) then
-     cover most of its top edge and sit over the voxel subject. Shrink the
-     compass, the only orientation cue; the guide keeps its measured size
-     because narrowing it only wraps the same text into more lines. */
-  .undrawn-ui .compass { right: 14px; top: 56px; width: 104px; padding: 7px 8px 6px; }
-  .undrawn-ui .compass-foot { font-size: calc(11px * var(--u-font-scale, 1)); }
   .undrawn-ui .world-info { left: 14px; max-width: min(300px, 60%); }
 }
 /* On a ~390px phone the five nowrap dock buttons were forced into 34px slots
@@ -1061,7 +1071,6 @@ export const CSS = `
   }
   .undrawn-ui #level-title, .undrawn-ui .view-name { display: none; }
   .undrawn-ui .dock { padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px)); }
-  .undrawn-ui .compass { transform: scale(.78); transform-origin: top right; }
   /* Phone chrome diet: the brand block is decoration (the menu carries it) and
      the two status rows stack for no reason at this width. Both heights go to
      the 3D strip, which is what the player actually reads. */
@@ -1269,6 +1278,7 @@ export const CSS = `
   .undrawn-ui .menu { padding: 10px; }
   .undrawn-ui .menu-card { --menu-inset: 16px; }
   .undrawn-ui .menu-brand { font-size: calc(19px * var(--u-font-scale, 1)); letter-spacing: .16em; }
+  .undrawn-ui .menu-week { gap: clamp(2px, calc((100vw - 306px) / 6), 4px); }
   .undrawn-ui .week-day i { line-height: 1.2; white-space: normal; overflow-wrap: anywhere; }
 }
 .undrawn-ui .prelude { container: header / inline-size; flex: 0 0 auto; margin-bottom: 8px; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
@@ -1311,13 +1321,12 @@ export const CSS = `
 @container header (max-width: 409px) {
   .undrawn-ui .level-prev-next { display: none; }
   .undrawn-ui .page-header { gap: 5px 6px; }
+  .undrawn-ui .current-page #level-title { font-size: calc(16px * var(--u-font-scale)); }
   .undrawn-ui .page-actions { gap: 4px; }
   .undrawn-ui .page-actions button { padding-inline: 6px; }
 }
 @media (min-width: 561px) and (max-width: 900px), (min-width: 561px) and (max-height: 520px) {
-  .undrawn-ui .compass { width: 78px; top: 12px; right: 12px; padding: 4px; transform: none; }
-  .undrawn-ui .compass-head, .undrawn-ui .compass-dot { display: none; }
-  .undrawn-ui .compass-foot { justify-content: center; padding-inline: 0; font-size: 10px; }
+  .undrawn-ui .compass { width: 66px; top: 12px; right: 12px; }
   .undrawn-ui .world-info { bottom: 10px; max-width: calc(100% - 28px); }
   .undrawn-ui .guide, .undrawn-ui .feedback[data-stuck="true"], .undrawn-ui .feedback[data-conflict="true"] {
     left: 12px; top: 12px; width: min(230px, calc(100% - 116px)); padding: 8px 10px;
@@ -1349,19 +1358,6 @@ export const CSS = `
 .undrawn-ui .progress-actions button:hover { border-color: var(--u-ink); }
 .undrawn-ui .progress-actions #progress-confirm { background: #842D32; color: #FFFDF6; border-color: #842D32; }
 .undrawn-ui .progress-actions #progress-confirm:hover { background: #702329; }
-/* A mini result still needs its forward action. Replace the duplicated summary
-   with the action instead of hiding the whole footer and its button. */
-.undrawn-ui .rail-note[data-mode="mini"]:has(.clear-hook:not([hidden])) .clear-mini { display: none; }
-.undrawn-ui .rail-note[data-mode="mini"]:has(.clear-hook:not([hidden])) .clear-foot,
-.undrawn-ui .rail-note[data-mode="mini"]:has(.clear-share:not([hidden])) .clear-foot { display: block; padding: 0; border: 0; }
-.undrawn-ui .rail-note[data-mode="mini"]:has(.clear-share:not([hidden])) .clear-card {
-  flex-direction: row-reverse; align-items: center; justify-content: space-between; gap: 4px;
-}
-.undrawn-ui .rail-note[data-mode="mini"] .clear-share { margin: 0; min-height: 32px; padding-inline: 10px; white-space: nowrap; }
-.undrawn-ui .rail-note[data-mode="mini"] .clear-foot { flex: none; }
-.undrawn-ui .rail-note[data-mode="mini"] { min-height: 46px; }
-.undrawn-ui .rail-note[data-mode="mini"] .clear-foot :is(#clear-goal, #clear-next) { display: none; }
-.undrawn-ui .rail-note[data-mode="mini"] .clear-hook:not([hidden]) { display: block; width: 100%; margin: 0; padding: 4px 7px; white-space: normal; background: #F3E7D3; border: 1px solid #D8B17B; color: #76501C; }
 .undrawn-ui #world-mobile-status { display: none; }
 .undrawn-ui[data-mobile-focus="true"] .mobile-view-tabs button[data-hint]::after {
   content: ''; display: inline-block; width: 6px; height: 6px; margin-left: 5px;
@@ -1400,28 +1396,23 @@ export const CSS = `
   .undrawn-ui .pick-note:not([hidden]) ~ .world-expand { bottom: 38px; }
   .undrawn-ui .pick-note:not([hidden]) ~ #world-mobile-status { display: none; }
   .undrawn-ui .pick-note { bottom: 6px; left: 8px; right: 8px; font-variant-numeric: tabular-nums; }
-  .undrawn-ui .compass { right: 12px; top: max(8px, env(safe-area-inset-top, 0px)); width: 72px; padding: 3px 4px 5px; transform: none; }
-  .undrawn-ui .compass-head { display: none; }
-  .undrawn-ui .compass-foot { justify-content: center; padding-inline: 0; font-size: calc(10px * var(--u-font-scale, 1)); }
-  .undrawn-ui .compass-dot { display: none; }
+  .undrawn-ui .compass { right: 10px; top: max(9px, env(safe-area-inset-top, 0px)); width: 66px; }
+  .undrawn-ui .compass-foot { margin-top: 2px; padding: 2px 6px; font-size: calc(11px * var(--u-font-scale)); }
   .undrawn-ui .anim-status { left: 12px; right: auto; top: max(8px, env(safe-area-inset-top, 0px)); max-width: calc(100% - 106px); }
   .undrawn-ui .current-page #level-title { font-size: calc(16px * var(--u-font-scale, 1)); }
   .undrawn-ui .rule-chip { display: none !important; }
   .undrawn-ui .toast { bottom: 62px; }
-  /* The copy button already confirms the result. Keep its longer status
-     accessible without covering the controls or the closing line. */
-  .undrawn-ui:has(#clear-share:not([hidden])) #message {
-    width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; padding: 0;
-  }
-  .undrawn-ui .ending.show {
-    top: max(8px, env(safe-area-inset-top, 0px)); bottom: auto; left: 10px;
-    width: min(280px, calc(100% - 104px)); padding: 6px 8px;
-    max-height: calc(100% - 98px - env(safe-area-inset-top, 0px));
-    overflow-y: auto; touch-action: pan-y; overscroll-behavior: contain;
-  }
+  .undrawn-ui:not([data-world="expanded"]):has(.rail-note[data-mode="result"]) #world-mobile-status { display: none; }
   .undrawn-ui .rail-note[data-mode="rule"][data-density="micro"] { background: none; border: 0; }
   .undrawn-ui .page-actions button { min-height: 34px; }
   .undrawn-ui .dock { margin: 0; padding: 5px 6px calc(14px + env(safe-area-inset-bottom, 0px)); }
+}
+/* The copy button already confirms the result. On a short or narrow
+   board keep the longer announcement accessible without covering play. */
+@media (max-height: 460px), (max-width: 560px) {
+  .undrawn-ui:has(#clear-share:not([hidden])) #message {
+    width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; padding: 0;
+  }
 }
 .undrawn-ui:not([data-world="expanded"]) #message[data-level-announcement="true"] {
   width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; padding: 0; visibility: visible;
@@ -1461,6 +1452,16 @@ export const CSS = `
 .undrawn-ui:not([data-mobile-focus="true"]) #views:has(+ [data-mode="rule"]) { margin-block: auto; }
 .undrawn-ui .dock { border: none; box-shadow: none; background: none; margin-inline: 0; padding-inline: 0; }
 .undrawn-ui .dock .status-row { background: none; border: 0; box-shadow: none; padding: 4px 2px; }
+.undrawn-ui #locate-note {
+  flex: none; min-width: 54px; min-height: 38px; cursor: pointer;
+  color: #254F65; background: #FFFFFFAD; font: inherit; font-weight: 600;
+  border: 1px solid #21455B3D; border-radius: 7px; padding-inline: 8px;
+}
+.undrawn-ui #locate-note:hover { background: #FFFDF7; border-color: currentColor; }
+.undrawn-ui #action-note:has(#feedback[data-conflict="true"]:not([data-incomplete])) #locate-note { color: #922A37; }
+.undrawn-ui .pixel.editable[data-located]:focus {
+  outline: 2px solid #19394E; outline-offset: 1px; z-index: 6;
+}
 .undrawn-ui #read-note {
   color: var(--u-brown); background: none; border: none; font: inherit;
   flex: none; min-width: 44px; min-height: 44px; cursor: pointer;
@@ -1487,7 +1488,10 @@ export const CSS = `
   border-radius: 8px; background: #ECE9E0; color: #374E61;
   font-size: calc(13px * var(--u-font-scale,1)); line-height: 1.55;
 }
-.undrawn-ui #action-note:has([data-conflict="true"]) { background: #F5E4E0; }
+.undrawn-ui #action-note:has(#feedback[data-conflict="true"]:not([data-incomplete])) { background: #F5E4E0; }
+.undrawn-ui #action-note:has(#locate-note:not([hidden])) { gap: 6px; }
+.undrawn-ui #action-note:has(#locate-note:not([hidden])) #draft-tools { display: none; }
+.undrawn-ui #action-note #feedback[data-incomplete] .conflict { font-weight: 600; color: var(--u-brown); }
 .undrawn-ui #action-note:has(.action-guide[hidden]):has(.action-feedback[hidden]):has(#draft-tools[hidden]) { visibility: hidden; }
 .undrawn-ui #action-note:has(#draft-tools[hidden]):has(#guide[hidden]):has(#feedback[hidden]):has(~ .controls #next:not([hidden])) { display: none; }
 .undrawn-ui[data-coach="open"] #action-note:has(#draft-tools[hidden]):has(#feedback[hidden]) { visibility: hidden; }
@@ -1497,7 +1501,7 @@ export const CSS = `
   overflow-y: auto; scrollbar-width: thin; touch-action: pan-y; overscroll-behavior: contain;
   font: inherit; margin: 0; padding: 0; text-wrap: pretty;
 }
-.undrawn-ui #action-note :is(.hint,.conflict) { color: inherit; font: inherit; margin: 0; }
+.undrawn-ui #action-note :is(.hint,.conflict) { color: inherit; font: inherit; margin: 0; text-wrap: pretty; }
 .undrawn-ui #action-note .conflict.active { padding: 0; border: 0; background: none; color: #922A37; font-weight: 600; }
 .undrawn-ui #action-note .stuck-card { margin: 0; border: 0; padding: 0; }
 .undrawn-ui #action-note .stuck-card:not(:empty) { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit,minmax(170px,1fr)); }
@@ -1526,6 +1530,27 @@ export const CSS = `
 @media (min-width: 561px) and (min-height: 561px) {
   .undrawn-ui[data-mobile-focus="true"] #views:has(+ [data-mode="rule"]) { margin-block: auto; }
 }
+/* In a shallow landscape, the tabs and a seven-row grid fit side by side.
+   This keeps both the last playable row and the score above the toolbar. */
+.undrawn-ui .sidebar-scroll:has(#mobile-view-tabs[aria-orientation="vertical"]) {
+  display: grid; grid-template-columns: 34% minmax(0, 1fr); column-gap: 4px;
+  grid-template-rows: max-content minmax(max-content, 1fr) auto;
+}
+.undrawn-ui .sidebar-scroll:has(#mobile-view-tabs[aria-orientation="vertical"]) :is(.prelude, .rail-note) {
+  grid-column: 1 / -1;
+}
+.undrawn-ui #mobile-view-tabs[aria-orientation="vertical"] {
+  grid-template-columns: minmax(0, 1fr); align-self: center; margin: 0;
+}
+.undrawn-ui #mobile-view-tabs[aria-orientation="vertical"] button {
+  min-height: 42px; padding-inline: 2px; justify-content: center; gap: 3px;
+}
+.undrawn-ui #mobile-view-tabs[aria-orientation="vertical"] svg { width: 19px; height: 19px; }
+.undrawn-ui #mobile-view-tabs[aria-orientation="vertical"] + #views {
+  margin: 0; align-self: center; padding: 0;
+}
+.undrawn-ui #mobile-view-tabs[aria-orientation="vertical"] + #views .view-panel { padding-block: 2px; }
+.undrawn-ui #mobile-view-tabs[aria-orientation="vertical"] + #views .pixel-grid { padding-block: 1px; }
 .undrawn-ui[data-board="wide"][data-mobile-focus="false"] #views { gap: 9px; }
 .undrawn-ui[data-board="wide"][data-mobile-focus="false"] .view-panel { padding: 5px; }
 .undrawn-ui[data-board="wide"][data-mobile-focus="false"] .view-head { margin-bottom: 4px; }
@@ -1534,7 +1559,10 @@ export const CSS = `
   border-radius: 6px; height: calc(43px * var(--u-font-scale,1)); padding: 4px 7px;
   margin: 0 0 5px; font-size: calc(12px * var(--u-font-scale,1)); line-height: 1.42;
 }
-.undrawn-ui[data-mobile-focus="true"][data-coach="open"] #action-note:has(#draft-tools[hidden]):has(#feedback[hidden]) { display: none; }
+/* The opening has just one editable cell. Keep its second instruction
+   in the same lane as the first, instead of inserting a duplicate one-cell
+   summary and pushing the board and drawing up as the finger lifts. */
+.undrawn-ui[data-mobile-focus="true"][data-coach="open"] #action-note { display: none; }
 .undrawn-ui[data-mobile-focus="true"] .page-actions :is(button,#rule-toggle,#menu-open) { font-size: calc(12px * var(--u-font-scale,1)); padding-inline: 5px; }
 .undrawn-ui[data-mobile-focus="true"] .mobile-view-tabs button { font-size: calc(12px * var(--u-font-scale,1)); }
 @media (max-width: 359px) {
@@ -1553,7 +1581,6 @@ export const CSS = `
 .undrawn-ui #views.tutorial .view-head { flex-direction: column; margin: 0; gap: 5px; padding-left: 10px; }
 .undrawn-ui #views.tutorial .view-name { font-size: calc(14px * var(--u-font-scale,1)); }
 .undrawn-ui #views.tutorial .view-tone { display: none; }
-.undrawn-ui .rail-note[data-mode="full"] #clear-card { max-height: 196px; justify-content: space-evenly; }
 @media (min-width: 561px) and (max-height: 680px) {
   .undrawn-ui[data-mobile-focus="false"] #views { gap: 9px; }
   .undrawn-ui[data-mobile-focus="false"] .view-panel { padding: 5px; }
@@ -1569,7 +1596,8 @@ export const CSS = `
   .undrawn-ui[data-mobile-focus="true"] .prelude { margin-bottom: 3px; }
 }
 @media (max-width: 560px) and (max-height: 700px) {
-  .undrawn-ui:not([data-world="expanded"]) .compass { transform: scale(.72); transform-origin: top right; }
+  .undrawn-ui:not([data-world="expanded"]) .compass { width: 55px; }
+  .undrawn-ui:not([data-world="expanded"]) .compass-foot { padding: 1px 4px; font-size: 11px; }
   .undrawn-ui[data-mobile-focus="true"] .view-panel { padding-block: 0 3px; }
   .undrawn-ui[data-mobile-focus="true"] .pixel-grid { padding-block: 1px; }
 }
