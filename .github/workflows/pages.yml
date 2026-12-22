@@ -14,8 +14,8 @@ concurrency:
 
 jobs:
   build:
-    # The ARM runner exposes Safari's editor to WebDriver even without Metal.
-    runs-on: macos-15
+    # Use the standard Intel pool when macOS 15 ARM capacity is scarce.
+    runs-on: macos-15-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
