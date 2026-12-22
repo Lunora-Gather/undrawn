@@ -36,7 +36,9 @@ jobs:
           pnpm typecheck
           pnpm lint
           pnpm format:check
-          pnpm exec forgeax project build --base /undrawn/ --json
+          pnpm exec forgeax project build --base /undrawn/ --html-head scripts/pages-head.html --json
+          node scripts/pages-build.mjs
+          node --test scripts/pages-worker.test.mjs
       - name: Solve level 01 and resume a level 02 draft in native Safari
         run: |
           python3 -m venv "$RUNNER_TEMP/browser"
@@ -53,7 +55,7 @@ jobs:
           retention-days: 1
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: dist
+          path: artifacts/pages
 
   deploy:
     needs: build

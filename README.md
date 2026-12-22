@@ -225,6 +225,22 @@ pnpm exec forgeax dev verify --json
 
 ## 发布到 GitHub Pages
 
-[发布流程](.github/workflows/pages.yml) 在 `main` 更新时触发。项目检查、测试、类型与格式检查通过后，运行 `pnpm exec forgeax project build --base /undrawn/ --json`，并在 macOS 上用原生 Safari 操作规则演示、通关第一关，在第二关落笔、刷新续玩、撤销和重新编辑，再检查冲突定位与撤销清空。验证通过后才会部署这份构建。
+[发布流程](.github/workflows/pages.yml) 在 `main` 更新时触发。项目检查、测试、类型与格式检查通过后，执行下面的静态站点构建，并在 macOS 上用原生 Safari 操作规则演示、通关第一关，在第二关落笔、刷新续玩、撤销和重新编辑，再检查冲突定位与撤销清空。验证通过后才会部署这份构建。
 
 需要独立分发时可用 ForgeAX 打包为 `web-zip`。有关单文件打包的限制见 [引擎反馈记录](docs/feedback.md)。
+
+
+### 试玩站首次加载
+
+```bash
+pnpm exec forgeax project build --base /undrawn/ --html-head scripts/pages-head.html --json
+node scripts/pages-build.mjs
+node --test scripts/pages-worker.test.mjs
+```
+
+将 `artifacts/pages` 挂载到本地 HTTP 服务的 `/undrawn/`，可复测与 Pages 相同的目录结构。日常开发、普通 `pnpm build` 与游戏运行逻辑不依赖此流程。
+
+- 构建时逐项校验 ForgeAX 清单，在分发目录中保留全部原始文件。另将带构建指纹的小脚本放进同域的 `quick-start.js`，大引擎和可选的大文件仍由浏览器按需下载。合并脚本的 gzip 预算是 450 KiB。
+- 加速只作用于试玩目录。首次激活时并行准备光影数据和索引，同次启动的页面与工作线程可复用下载。内存中的临时响应在页面导航、引擎要求重试或 60 秒后释放。浏览器管理原有的 HTTP 缓存。加速层不缓存网页，不接触玩家存档。
+- 不支持或禁止 Service Worker 时直接走原站点。若以后移除加速，需先在原路径发布注销自身的过渡脚本，保留游戏资源，不清除站点数据。
+- 测速以全新浏览器目录从导航到主菜单可操作为准，另测第二次启动和禁用持久缓存的窗口。统计实际网络请求时需排除由浏览器缓存或 Service Worker 直接返回的响应。

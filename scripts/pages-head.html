@@ -1,0 +1,8 @@
+<script>
+  // Optional HTTP acceleration, never a prerequisite for starting the game.
+  try {
+    if ('serviceWorker' in navigator && !new URLSearchParams(location.search).has('forgeax-startup-retry')) {
+      navigator.serviceWorker.register('./quick-start.js', { updateViaCache: 'all' }).catch(() => {});
+    }
+  } catch { /* Embedded browsers may deny storage access. */ }
+</script>

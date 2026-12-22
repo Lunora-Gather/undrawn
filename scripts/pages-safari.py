@@ -88,6 +88,12 @@ def play(browser, url):
     print("Reached level 02. Reloading in Safari", browser.capabilities.get("browserVersion"), flush=True)
     browser.refresh()
     wait.until(conditions.text_to_be_present_in_element((By.ID, "menu-continue-label"), "回响"))
+    controlled = browser.execute_script("""
+        return navigator.serviceWorker?.controller?.scriptURL || '';
+    """)
+    if not controlled.endswith('/undrawn/quick-start.js'):
+        raise RuntimeError("Safari did not activate the Pages accelerator on the second boot")
+    print("Safari activated the Pages accelerator.", flush=True)
     click("#menu-continue", starting=True)
     level_two()
     wait.until(conditions.visibility_of_element_located(selected))
@@ -130,7 +136,7 @@ def play(browser, url):
 
 
 with TemporaryDirectory() as root:
-    Path(root, "undrawn").symlink_to(Path("dist").resolve(), target_is_directory=True)
+    Path(root, "undrawn").symlink_to(Path("artifacts/pages").resolve(), target_is_directory=True)
     handler = partial(PagesHandler, directory=root)
     with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
         Thread(target=server.serve_forever, daemon=True).start()
