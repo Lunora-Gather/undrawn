@@ -18,7 +18,7 @@ function driver() {
   };
   let fail = false;
   const fetch = async url => {
-    requests.push(String(url));
+    requests.push(url.url ?? String(url));
     if (fail) { fail = false; throw Error('network down'); }
     return new Response('body-' + requests.length);
   };
@@ -65,7 +65,7 @@ test('share a download across consumers, expire and reset on navigation', async 
   const pair = await Promise.all([d.request(shader), d.request(shader)]);
   assert.equal(await pair[0].text(), await pair[1].text());
   assert.deepEqual(d.requests, [scope + shader, scope + runtime.packIndexUrl]);
-  d.handlers.fetch({ request: { mode: 'navigate', method: 'GET', url: scope } });
+  d.handlers.fetch({ request: { mode: 'navigate', method: 'GET', url: scope + '?challenge=d20261223' } });
   await d.request(shader);
   assert.equal(d.requests.length, 3);
   d.timers.forEach(fn => fn());
@@ -89,4 +89,18 @@ test('recover from a failed transfer and honor engine reset', async () => {
     await d.request(shader);
     assert.equal(d.requests.length, action === 'reset' ? 4 : 3);
   }
+});
+
+test('forward home navigation and pack requests intact without retaining either', async () => {
+  const d = driver();
+  const descriptor = artifacts.find(item => item.path.endsWith('.pack.json')).path;
+  for (let i = 0; i < 2; i++) {
+    const request = { mode: 'navigate', method: 'GET', url: scope };
+    let response;
+    d.handlers.fetch({ request, respondWith: value => { response = value; } });
+    assert.equal((await response).status, 200);
+    assert.equal((await d.request(descriptor)).status, 200);
+    assert.equal(d.request(descriptor + '?refresh=1'), undefined);
+  }
+  assert.deepEqual(d.requests, [scope, scope + descriptor, scope, scope + descriptor]);
 });
