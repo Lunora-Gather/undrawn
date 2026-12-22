@@ -139,6 +139,16 @@ with TemporaryDirectory() as root:
                 browser.set_window_size(960, 680)
                 play(browser, f"http://127.0.0.1:{server.server_port}/undrawn/")
             except Exception:
-                print(browser.execute_script("return document.body.innerText.slice(0, 1500)"))
+                # The engine keeps the startup error inside collapsed details.
+                # innerText alone only reveals the generic recovery message.
+                print("Safari", browser.capabilities.get("browserVersion"), flush=True)
+                print(browser.execute_script("""
+                    const fatal = document.querySelector('#forgeax-fatal pre');
+                    return {
+                        screen: document.body.innerText.slice(0, 1500),
+                        startupError: fatal?.textContent.slice(0, 1600) || '',
+                        webgpu: !!navigator.gpu,
+                    };
+                """), flush=True)
                 browser.save_screenshot("safari-error.png")
                 raise
